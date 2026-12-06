@@ -227,6 +227,7 @@ button.on{border-color:var(--accent);color:var(--accent)}
   <span class="streets" id="streets"></span>
   <button id="back">◀ back</button>
   <button id="fwd">action ▶</button>
+  <button id="pastebtn" title="paste a hand history: shorthand, or prose / a screenshot for Claude to read">＋ Paste hand</button>
   <button id="edit" title="change the actions and sizes of this hand to see how the pot and the price change">✎ Edit</button>
   <a class="btn" id="calc" target="_blank" rel="noopener"
      title="open this spot in the equity calculator: the board so far and everyone still in">⚖ Equity calculator</a>
@@ -235,6 +236,7 @@ button.on{border-color:var(--accent);color:var(--accent)}
 </div>
 <div class="expmsg" id="expmsg"></div>
 <div class="editp" id="editp" hidden></div>
+<div class="editp pastep" id="pastep" hidden></div>
 <div class="hint">Tap the right / left half of the table (or ←/→) to
 step actions · ↑/↓ change hands · the framed table above is the
 screenshot — controls stay outside it. Link to this exact spot: the
@@ -868,4 +870,350 @@ window.addEventListener("hashchange",()=>{
   if(!m||+m[1]!==H.no||+(m[2]||0)!==I||(pm?decodeURIComponent(pm[1]):"")!==WHO)fromHash();
 });
 fromHash();
+</script>
+<style>
+.pastep textarea,.pastep #ptitle{width:100%;box-sizing:border-box;font:13px/1.45 ui-monospace,Menlo,monospace;
+  padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);margin:4px 0}
+.pastep #ptitle{font-family:inherit}
+.pastep .prow{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:4px 0}
+.pastep .pri{font-weight:600}
+.pastep .pnote{color:var(--ink-3);font-size:12px;margin-top:4px}
+.pastep .pnote.bad{color:var(--red)}
+.pastep ul{margin:4px 0 0;padding-left:18px}
+#pastebtn.on{outline:2px solid var(--ink-3)}
+</style>
+<script>
+/* ---- paste a hand: shorthand (parsed here) or prose / a screenshot
+   (Claude rewrites it as shorthand first, where the page can ask Claude)
+   -> a new hand in the replayer, opened in the editor to fix anything
+   misread. Pasted hands are kept in this browser only. ---- */
+(function(){
+const POS={3:["BU","SB","BB"],4:["CO","BU","SB","BB"],5:["HJ","CO","BU","SB","BB"],
+  6:["UTG","MP","CO","BU","SB","BB"],7:["UTG","MP","HJ","CO","BU","SB","BB"],
+  8:["UTG","UTG1","MP","HJ","CO","BU","SB","BB"],
+  9:["UTG","UTG1","UTG2","MP","HJ","CO","BU","SB","BB"],
+  10:["UTG","UTG1","UTG2","MP","LJ","HJ","CO","BU","SB","BB"]};
+const ALIAS={BTN:"BU",BUTTON:"BU",DEALER:"BU","SMALL BLIND":"SB","BIG BLIND":"BB",
+  CUTOFF:"CO",HIJACK:"HJ",LOJACK:"LJ",EP:"UTG","UTG+1":"UTG1","UTG+2":"UTG2"};
+// a position, but never the "bb" unit in "1.4 bb" / "2 bb"
+const POSRE="(?<![\\d.]\\s?)(?:UTG\\s*\\+\\s*[12]|UTG[12]|UTG|MP|LJ|HJ|CO|BU|BTN|BUTTON|DEALER|SB|BB|"+
+  "SMALL BLIND|BIG BLIND|CUTOFF|HIJACK|LOJACK|EP|HERO)";
+const CARD=/([2-9TJQKA])([shdc])/g;
+const VERB=new RegExp("\\b(folds?|folded|mucks?|checks?|checked|calls?|called|completes?|"+
+  "completed|limps?|limped|flats?|flatted|bets?|leads?|led|donks?|stabs?|c-?bets?|raises?|"+
+  "raised|re-?raises?|[345]-?bets?|pots?|potted|shoves?|shoved|jams?|jammed|"+
+  "(?:goes |is )?all[- ]?in)\\b","i");
+function verbKind(v){v=v.toLowerCase();
+  if(/^(fold|muck)/.test(v))return "fold";
+  if(/^check/.test(v))return "check";
+  if(/^(call|complet|limp|flat)/.test(v))return "call";
+  if(/^pot/.test(v))return "pot";
+  if(/(shove|jam|all)/.test(v))return "allin";
+  if(/^(raise|re-?raise|[345]-?bet)/.test(v))return "raise";
+  return "bet";}
+function norm(t){
+  return t.replace(/♠/g,"s").replace(/♥|♡/g,"h").replace(/♦|♢/g,"d")
+    .replace(/♣|♧/g,"c")
+    .replace(/\b10([shdc])/gi,"T$1")
+    .replace(/\b([2-9tjqka])([SHDC])\b/g,(m,r,s)=>r.toUpperCase()+s.toLowerCase())
+    .replace(/\b([2-9tjqka])([shdc])(?=[\s,/:.;)]|$|[2-9TJQKAtjqka][shdcSHDC])/g,
+      (m,r,s)=>r.toUpperCase()+s);}
+function cardsIn(s){return [...s.matchAll(CARD)].map(m=>m[1]+m[2]);}
+
+function parse(raw){
+  const warn=[],notes=[];
+  const lines=raw.split(/\n/);
+  lines.forEach(l=>{const m=l.match(/^\s*#\s*(?:assumed:?)?\s*(.*)/i);if(m&&m[1])notes.push(m[1]);});
+  const text=norm(lines.filter(l=>!/^\s*#/.test(l)).join("\n"));
+  const kw=[...text.matchAll(/\b(pre-?flop|flop|turn|river)\b/gi)];
+  const header=kw.length?text.slice(0,kw[0].index):text;
+  const bomb=/\b(dbbp|bomb|double[- ]?board)/i.test(text);
+  const anteM=text.match(/ante\s*(?:of\s*)?\$?(\d+(?:\.\d+)?)|\$?(\d+(?:\.\d+)?)\s*ante/i);
+  const ante=anteM?+(anteM[1]||anteM[2]):0;
+  let sb=5,bb=10;
+  const stk=header.match(/\$?(\d+(?:\.\d+)?)\s*\/\s*\$?(\d+(?:\.\d+)?)(?!\s*pot)/);
+  if(stk){sb=+stk[1];bb=+stk[2];}
+  else if(!bomb)warn.push("no stakes given: using $5/$10 (amounts in bb are scaled to it)");
+  if(bomb&&!ante)warn.push("bomb pot with no ante given: the pot starts empty");
+  const unit=bomb?(ante||1):bb;
+  const amt=s=>{const m=s.match(/\$?(\d+(?:\.\d+)?)\s*(k|bb)?\b/i);if(!m)return null;
+    let v=+m[1];if(m[2]&&m[2].toLowerCase()==="k")v*=1000;
+    if(m[2]&&m[2].toLowerCase()==="bb")v*=unit;return Math.round(v*100)/100;};
+  // how many seats
+  let n=0;const nm=text.match(/(\d+)\s*(?:players|handed|-?\s*max|way\b|people|seats)/i);
+  if(nm)n=+nm[1];
+  const mentioned=new Set([...text.matchAll(new RegExp("\\b("+POSRE+")\\b","gi"))]
+    .map(m=>m[1].toUpperCase().replace(/\s+/g," ").replace(/UTG ?\+ ?/,"UTG+"))
+    .map(p=>ALIAS[p]||p).filter(p=>p!=="HERO"));
+  const fits=k=>[...mentioned].every(p=>resolve(p,k));
+  function resolve(p,k){const L=POS[k];if(!L)return null;p=ALIAS[p]||p;
+    if(L.includes(p))return p;
+    if((p==="HJ"||p==="LJ")&&L.includes("MP"))return "MP";
+    if(p==="MP"&&L.includes("HJ"))return "HJ";
+    if(p==="UTG"&&!L.includes("UTG"))return L[0];
+    return null;}
+  if(!n||!POS[n]){
+    if(n)warn.push(`${n} players isn't supported: using the nearest table size`);
+    n=[6,7,8,9,10,5,4,3].find(fits)||6;
+    if(!nm)warn.push(`table size not given: ${n} players`);}
+  const PRE=POS[n];                                  // preflop order
+  const SEAT=["SB","BB",...PRE.filter(p=>p!=="SB"&&p!=="BB")]; // clockwise from SB
+  const POST=SEAT;                                   // postflop order
+  const posOf=tok=>{const t=tok.toUpperCase().replace(/\s+/g," ").replace(/UTG ?\+ ?/,"UTG+");
+    return t==="HERO"?"HERO":resolve(t,n);};
+  // hero
+  let heroPos=null,heroCards=null;
+  const hc=text.match(/hero\b[^\n.;]*?((?:[2-9TJQKA][shdc][\s,]*){2,6})/i);
+  if(hc)heroCards=cardsIn(hc[1]);
+  const hp=text.match(new RegExp("hero\\b[^\\n.;,]{0,25}?\\b("+POSRE+")\\b|\\b("+POSRE+
+    ")\\b\\s*\\(?hero","i"));
+  if(hp){const p=posOf(hp[1]||hp[2]);if(p&&p!=="HERO")heroPos=p;}
+  // stacks
+  const deflt=bomb?Math.max(1000,(ante||10)*60):100*bb;
+  const stack={};PRE.forEach(p=>stack[p]=null);
+  const sm=header.match(/(?:stacks?|effective(?:\s+stacks?)?|everyone|all)\b[^\d\n]{0,25}?\$?(\d+(?:\.\d+)?)\s*(k|bb)?/i);
+  let base=sm?amt(sm[1]+(sm[2]||"")):null;
+  if(base==null){base=deflt;warn.push(`no stacks given: ${fmt(base)} each`);}
+  PRE.forEach(p=>stack[p]=base);
+  header.split(/[.;\n]|,(?!\d)/).forEach(cl=>{
+    if(!/stack|short|deep|effective|has|with \$?\d|\d+\s*bb/i.test(cl))return;
+    for(const m of cl.matchAll(new RegExp("\\b("+POSRE+")\\b[a-z\\s']{0,40}?\\$?(\\d{2,}(?:\\.\\d+)?)\\s*(k|bb)?\\b","gi"))){
+      let p=posOf(m[1]);if(p==="HERO")p=heroPos;
+      if(p&&!/^\s*(?:players|ante)/i.test(cl.slice(m.index+m[0].length)))stack[p]=amt(m[2]+(m[3]||""));}
+  });
+  // other players' cards: "BB shows Kd Kh 5c 2s"
+  const shown={};
+  for(const m of text.matchAll(new RegExp("\\b("+POSRE+")\\b[^,.;\\n]{0,15}?(?:shows?|showed|has|had|holds?|held|:)\\s*((?:[2-9TJQKA][shdc][\\s,]*){2,6})","gi"))){
+    const p=posOf(m[1]);if(p&&p!=="HERO")shown[p]=cardsIn(m[2]);}
+  // betting state
+  const live=new Set(PRE),allin=new Set(),put={},bets={};
+  PRE.forEach(p=>put[p]=0);
+  let pot=bomb?ante*n:0;
+  const ev=[],board=[],board2=[];
+  const left=p=>stack[p]-put[p]-(bets[p]||0);
+  let order,needs,ptr,street=0,heroAssigned=!!heroPos;
+  function startStreet(st){
+    for(const p in bets){put[p]+=bets[p];pot+=bets[p];}
+    for(const p in bets)delete bets[p];
+    street=st;order=(st===0?PRE:POST).filter(p=>live.has(p));
+    needs=new Set(order.filter(p=>!allin.has(p)));ptr=0;
+    if(st===0&&!bomb){bets.SB=Math.min(sb,stack.SB);bets.BB=Math.min(bb,stack.BB);}
+  }
+  const maxBet=()=>Math.max(0,...Object.values(bets));
+  const potNow=()=>pot+Object.values(bets).reduce((a,b)=>a+b,0);
+  function nextActor(){for(let k=0;k<order.length;k++){const p=order[(ptr+k)%order.length];
+    if(needs.has(p)&&live.has(p))return p;}return null;}
+  function act(p,kind,a,frac){
+    const mine=bets[p]||0,mb=maxBet(),toCall=Math.max(0,mb-mine);
+    let e;
+    if(kind==="pot"){kind=mb>0?"raise":"bet";frac=frac||1;a=a??null;}
+    if(kind==="fold"){live.delete(p);e=[street,"fold",p,null];}
+    else if(kind==="check"){e=[street,toCall>0?"fold":"check",p,null];
+      if(toCall>0){live.delete(p);warn.push(`${STREETS[street]}: ${p} checked facing a bet — read as a fold`);}}
+    else if(kind==="call"){
+      if(toCall<=0)e=[street,"check",p,null];
+      else{const add=Math.min(toCall,left(p));bets[p]=mine+add;if(left(p)<=0)allin.add(p);
+        e=[street,"call",p,add];}}
+    else{
+      if(kind==="bet"&&mb>0)kind="raise";
+      const cap=mine+left(p);let to;
+      if(kind==="allin")to=cap;
+      else if(a!=null&&!frac)to=a;
+      else{const f=frac||1;to=kind==="bet"?f*potNow():mb+f*(potNow()+toCall);}
+      to=Math.round(Math.min(to,cap)*100)/100;
+      if(to<=mb){ // not a raise: a call (or check) for what's left
+        return act(p,"call");}
+      if(to>=cap){kind="allin";allin.add(p);}
+      bets[p]=to;e=[street,kind,p,to];
+      needs=new Set(order.filter(q=>live.has(q)&&!allin.has(q)&&q!==p));}
+    needs.delete(p);ptr=order.indexOf(p)+1;ev.push(e);
+  }
+  function skipTo(p){
+    if(!needs.has(p))return;
+    for(let g=0;g<order.length;g++){const q=nextActor();if(!q||q===p)return;
+      act(q,maxBet()>(bets[q]||0)?"fold":"check");}
+  }
+  // segments: [street, text]
+  const segs=[];
+  if(header.trim())segs.push([0,header,true]);
+  kw.forEach((m,i)=>{const k=m[1].toLowerCase().replace("-","");
+    segs.push([k==="preflop"?0:k==="flop"?1:k==="turn"?2:3,
+      text.slice(m.index+m[0].length,i+1<kw.length?kw[i+1].index:text.length),false]);});
+  let cur=-1,acted=0;
+  for(const [st,body,isHeader] of segs){
+    if(bomb&&st===0)continue;
+    if(st!==cur){
+      if(st<cur){warn.push(`${STREETS[st]} appears after ${STREETS[cur]}: ignored`);continue;}
+      for(let s=cur+1;s<=st;s++)startStreet(s);cur=st;}
+    let rest=body;
+    if(st>0&&!isHeader){
+      const v=body.search(VERB),pre=v>=0?body.slice(0,v):body;
+      // the board is the cards before the first action, minus any "BB: KdKh.." holdings
+      const bc=cardsIn(pre.replace(new RegExp("\\b("+POSRE+")\\b[^,.;\\n]{0,15}?(?:shows?|has|holds?|:)\\s*(?:[2-9TJQKA][shdc][\\s,]*)+","gi"),""));
+      const need=st===1?3:1;
+      if(bomb||bc.length>=2*need){board.push(...bc.slice(0,need));board2.push(...bc.slice(need,2*need));}
+      else board.push(...bc.slice(0,need));
+      rest=v>=0?body.slice(v-Math.min(v,(pre.match(new RegExp("(\\b("+POSRE+")\\b|\\b\\d\\s*)[^,.;\\n]*$","i"))||[""])[0].length)):"";
+    }
+    for(let cl of rest.split(/[,;\n]|\.(?!\d)|\bthen\b|\band\b/i)){
+      cl=cl.trim();if(!cl)continue;
+      if(/\b(shows?|showed|mucks? (?:his|her|their)|wins?|won|collects?)\b/i.test(cl)&&!/\bfolds?\b/i.test(cl))continue;
+      const ft=cl.match(new RegExp("folds?\\s+(?:around\\s+|round\\s+)?to\\s+(?:the\\s+)?("+POSRE+")","i"));
+      if(ft){let p=posOf(ft[1]);if(p==="HERO")p=heroPos;if(p)skipTo(p);continue;}
+      const vm=cl.match(VERB);if(!vm)continue;
+      let kind=verbKind(vm[1]);
+      const before=cl.slice(0,vm.index),after=cl.slice(vm.index+vm[0].length);
+      const cnt=before.match(/^\s*(\d)\s*$/);
+      const am=before.match(new RegExp("\\b("+POSRE+")\\b","i"))||
+        after.match(new RegExp("^\\s*(?:\\(|from\\s+)?\\b("+POSRE+")\\b","i"));
+      let a=null,frac=null;
+      const fm=after.match(/(\d+)\s*\/\s*(\d+)\s*(?:of\s*)?(?:the\s*)?pot|(\d+)\s*%\s*(?:of\s*)?(?:the\s*)?pot|half\s*(?:the\s*)?pot|(\bpot\b)/i);
+      if(fm){frac=fm[1]?fm[1]/fm[2]:fm[3]?fm[3]/100:/half/i.test(fm[0])?.5:1;
+        if(kind==="bet"||kind==="raise"||kind==="pot"){if(kind==="pot")kind=maxBet()>0?"raise":"bet";}
+      }else a=amt(after);
+      if(kind==="pot"&&a!=null){kind=maxBet()>0?"raise":"bet";}
+      const times=cnt?+cnt[1]:1;
+      for(let r=0;r<times;r++){
+        let p=null;
+        if(am&&!cnt){p=posOf(am[1]);
+          if(p==="HERO"){if(!heroPos){heroPos=nextActor();heroAssigned=false;
+            if(heroPos)warn.push(`hero's seat not given: read as ${heroPos} from the action order`);}
+            p=heroPos;}
+          if(p)skipTo(p);}
+        if(!p)p=nextActor();
+        if(!p){warn.push(`couldn't tell who "${cl}" was`);break;}
+        if(!live.has(p)){warn.push(`"${cl}": ${p} had already folded`);break;}
+        act(p,kind,a,frac);acted++;
+      }
+    }
+  }
+  if(!acted&&!board.length)throw new Error("couldn't find any actions or board cards");
+  if(!heroPos)warn.push("no hero found");
+  else if(!heroCards)warn.push("hero's cards not read (write them like As Qs 8s 6h)");
+  if(bomb&&!board2.length)warn.push("bomb pot with one board read");
+  const name=p=>p===heroPos?"HERO":p;
+  const players=SEAT.map(p=>({name:name(p),pos:p,
+    cards:p===heroPos?heroCards:(shown[p]||null),
+    stack:stack[p]==null?null:Math.round((stack[p]-(bomb?ante:0))*100)/100,net:null}));
+  return {hand:{stakes:bomb?`DBBP · ${fmt(ante)} ante`:`${fmt(sb)}/${fmt(bb)}`,
+    posts:bomb?[]:[[name("SB"),"SB",sb],[name("BB"),"BB",bb]],dead:0,board,board2,players,
+    events:ev.map(e=>[e[0],e[1],name(e[2]),e[3]]),pot:null,pot_first:bomb?ante*n:null,
+    winners:{},straddle:null,dbl:null,bomb,rit:null,eq:null,src_no:null,yt:null,t:0},
+    warn,notes};
+}
+
+globalThis.parseHandText=parse;
+const PROMPT=`You turn a poker hand history (prose, shorthand, or a screenshot of a hand) into this exact shorthand, for a hand replayer. Reply with ONLY the shorthand.
+
+Format:
+<stakes like $2/$5, or "DBBP ante 25" for a double-board bomb pot> · <N> players · stacks <amount>[, <POS> <amount> for anyone different]
+Hero <POS> <cards>
+Preflop: <action>, <action>, ...
+Flop <cards>[ / <second board's cards>]: <action>, ...
+Turn <card>[ / <card>]: <action>, ...
+River <card>[ / <card>]: <action>, ...
+# assumed: <anything you had to guess, one short line>
+
+Rules:
+- Positions, in preflop order: 6 players UTG MP CO BU SB BB; 7: UTG MP HJ CO BU SB BB; 8: UTG UTG1 MP HJ CO BU SB BB; 9: UTG UTG1 UTG2 MP HJ CO BU SB BB; 5: HJ CO BU SB BB; 4: CO BU SB BB; 3: BU SB BB. Use only these names, plus "Hero" for the hero.
+- Every action is "<POS or Hero> <fold|check|call|bet X|raise to X|bet pot|raise pot|allin>". Name the actor on EVERY action, in the order they happened, including every fold ("1 Fold" / "fold, fold" mean the next players in turn). Blinds are posted automatically: don't list them. A small blind completing is "SB call".
+- Amounts are chips; if the source gives big blinds, write them like 2bb. For a bet or raise write the street total ("raise to 30"). Calls need no amount.
+- Cards: rank then lowercase suit (As Td 8h), T for ten. In a four-colour screenshot: black or grey = spades, red = hearts, blue = diamonds, green = clubs.
+- Bomb pots have no Preflop line; put both boards on each street line separated by " / ".
+- If the source leaves something out (stacks, stakes, a suit), choose something sensible and say so in the "# assumed:" line.`;
+
+const KEY="pastedHands.v1";
+const load=()=>{try{return JSON.parse(localStorage.getItem(KEY)||"[]");}catch(e){return [];}};
+const save=l=>{try{localStorage.setItem(KEY,JSON.stringify(l));}catch(e){}};
+let saved=load(),img=null,sample=null;
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+function addHand(text,title,{open=true,store=true}={}){
+  const r=parse(text);
+  const no=Math.max(0,...HANDS.map(h=>h.no))+1;
+  const h=Object.assign(r.hand,{no,src:"pasted-"+no,pasted:true});
+  HANDS.push(h);byNo[no]=h;TITLES[h.src]=title||("Pasted hand "+no);
+  if(store){saved.push({text,title:TITLES[h.src]});save(saved);}
+  h.savedIdx=store?saved.length-1:h.savedIdx;
+  setWho("");
+  if(open){setHand(no,0);EDITING=true;sync();}
+  return r;
+}
+// bring back this browser's pasted hands
+saved.forEach((s,i)=>{try{const r=addHand(s.text,s.title,{open:false,store:false});
+  HANDS[HANDS.length-1].savedIdx=i;}catch(e){}});
+{const m=location.hash.match(/h=(\d+)(?:&a=(\d+))?/);
+  if(m&&byNo[+m[1]]&&byNo[+m[1]].pasted)setHand(+m[1],m[2]?+m[2]:0);}
+
+const panel=document.getElementById("pastep"),btn=document.getElementById("pastebtn");
+function render(msg){
+  const cur=byNo[H.no];
+  panel.innerHTML=`<div class="ehead"><b>Paste a hand</b><span style="flex:1"></span>`+
+    (cur&&cur.pasted?`<button data-do="rm">✕ remove this pasted hand</button>`:"")+
+    `<button data-do="close">done</button></div>`+
+    `<input id="ptitle" placeholder="name for the hand (optional)">`+
+    `<textarea id="ptext" rows="8" placeholder="$2/$5 · 6 players · stacks 500\nHero SB Ks Th Ts 3s\nPreflop: UTG fold, MP call, CO call, BU fold, Hero call, BB check\nFlop 8d Td 8h: Hero check, BB check, MP check, CO check\nTurn Qs: Hero bet 10, BB fold, MP call, CO fold\nRiver Kc: Hero bet 40, MP fold"></textarea>`+
+    `<div id="pimg" class="pnote"></div>`+
+    `<div class="prow">`+
+    (sample?`<button data-do="claude" class="pri">✦ Read it with Claude</button>`:"")+
+    `<button data-do="parse"${sample?"":` class="pri"`}>Load as shorthand</button>`+
+    `<span id="pmsg" class="pnote"></span></div>`+
+    `<div class="pnote">${sample?
+      "Prose, shorthand or a pasted screenshot: Claude rewrites it as shorthand (shown above so you can check it), then it loads. ":
+      "Shorthand like the example. Write the actor on each action; skipped seats fold (or check when nobody has bet). "}`+
+    `Amounts: a bet or raise is the street total; calls need none; "pot", "half pot", "2bb" and "allin" work. `+
+    `The hand opens in ✎ Edit so you can fix anything misread. Pasted hands stay in this browser only.</div>`;
+  if(msg)setMsg(msg);
+  showImg();
+}
+function setMsg(m,bad){const e=document.getElementById("pmsg");if(e){e.innerHTML=m;e.classList.toggle("bad",!!bad);}}
+function showImg(){const e=document.getElementById("pimg");if(!e)return;
+  e.innerHTML=img?`📷 screenshot attached · <button data-do="noimg">remove</button>`:"";}
+function report(r){
+  const items=[...r.notes.map(n=>"assumed: "+esc(n)),...r.warn.map(esc)];
+  setMsg(`loaded as hand #${H.no}`+(items.length?`<ul>${items.map(x=>`<li>${x}</li>`).join("")}</ul>`:""));
+}
+btn.onclick=()=>{panel.hidden=!panel.hidden;btn.classList.toggle("on",!panel.hidden);if(!panel.hidden)render();};
+panel.addEventListener("paste",ev=>{
+  const f=[...(ev.clipboardData?.items||[])].find(i=>i.type.startsWith("image/"));
+  if(f&&sample){ev.preventDefault();img=f.getAsFile();showImg();}
+});
+panel.addEventListener("click",async ev=>{
+  const b=ev.target.closest("button");if(!b)return;
+  const d=b.dataset.do,ta=document.getElementById("ptext"),title=document.getElementById("ptitle")?.value.trim();
+  if(d==="close"){panel.hidden=true;btn.classList.remove("on");return;}
+  if(d==="noimg"){img=null;showImg();return;}
+  if(d==="rm"){const h=byNo[H.no];if(!h||!h.pasted)return;
+    if(h.savedIdx!=null){saved.splice(h.savedIdx,1);save(saved);
+      HANDS.forEach(x=>{if(x.pasted&&x.savedIdx>h.savedIdx)x.savedIdx--;});}
+    HANDS.splice(HANDS.indexOf(h),1);delete byNo[h.no];delete EDIT[h.no];
+    setWho("");setHand(HANDS[HANDS.length-1].no,0);render("removed");return;}
+  if(d==="parse"){
+    try{const r=addHand(ta.value,title);render();report(r);}
+    catch(e){setMsg("couldn't read that: "+esc(e.message),true);}
+    return;}
+  if(d==="claude"){
+    if(!ta.value.trim()&&!img){setMsg("paste a hand or a screenshot first",true);return;}
+    b.disabled=true;setMsg("Claude is reading the hand…");
+    try{
+      const input=PROMPT+"\n\nHand to convert:\n"+(ta.value.trim()||"(see the attached screenshot)");
+      const opts=img?{images:[img]}:{};
+      const {text}=await sample(input,opts);
+      const sh=text.replace(/^```\w*\n?|```\s*$/g,"").trim();
+      ta.value=sh;
+      try{const r=addHand(sh,title);img=null;render();
+        document.getElementById("ptext").value=sh;report(r);}
+      catch(e){setMsg("Claude's version didn't load ("+esc(e.message)+") — fix it above and press Load as shorthand",true);}
+    }catch(e){
+      if(e&&e.code==="not_granted"){sample=null;render("Claude isn't allowed on this page: use shorthand");}
+      else if(e&&e.code==="images_unavailable"){img=null;render("screenshots aren't available here: paste text instead");}
+      else setMsg("Claude couldn't read it ("+esc(e&&(e.message||e.code)||"error")+")",true);
+    }finally{b.disabled=false;}
+  }
+});
+// light up the Claude button where the page can ask Claude
+(async()=>{try{if(window.claude&&claude.use){const s=await claude.use("sample");
+  if(s){sample=s;if(!panel.hidden)render();}}}catch(e){}})();
+})();
+
 </script>
