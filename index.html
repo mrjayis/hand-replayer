@@ -528,7 +528,8 @@ function render(){
   const title=TITLES[H.src]||H.src||"";
   const ytl=H.yt?` · <a target="_blank" href="https://www.youtube.com/watch?v=${H.yt}&t=${Math.floor(H.t||0)}s">watch on YouTube ↗</a>`:"";
   document.getElementById("sub").innerHTML=
-    `${title} · hand ${H.src_no} of the video · pot ${H.pot?fmt(H.pot):"?"}${ytl}`;
+    [title, H.src_no!=null?`hand ${H.src_no} of the video`:"",
+     H.pot?`pot ${fmt(H.pot)}`:""].filter(Boolean).join(" · ")+ytl;
   const nb=document.getElementById("notebox");
   if(nb)nb.innerHTML=((NOTES[H.no])||[]).map(n=>
     `<div class="handnote"><b>${n.who}</b>`+
@@ -788,7 +789,7 @@ function fillPick(){
       og.label=TITLES[h.src]||h.src;pick.appendChild(og);}
     const o=document.createElement("option");o.value=h.no;
     const win=Object.keys(h.winners)[0]||"";
-    o.textContent=`#${h.no} · pot ${h.pot?fmt(h.pot):"?"}`+
+    o.textContent=`#${h.no} · `+(h.pot?`pot ${fmt(h.pot)}`:(TITLES[h.src]||"hand"))+
       (win?` · ${win}`:"")+(h.bomb?" · bomb":"");
     og.appendChild(o);
   });
