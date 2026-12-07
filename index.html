@@ -242,6 +242,7 @@ button.on{border-color:var(--accent);color:var(--accent)}
   <span class="streets" id="streets"></span>
   <button id="back">◀ back</button>
   <button id="fwd">action ▶</button>
+  <button id="sharebtn" title="a link to this hand">🔗 Share</button>
   <button id="hhbtn" title="this hand (with your edits) as a PokerStars hand history">⤓ Hand history</button>
   <button id="pastebtn" title="paste a hand history: shorthand, or prose / a screenshot for Claude to read">＋ Paste hand</button>
   <button id="edit" title="change the actions and sizes of this hand to see how the pot and the price change">✎ Edit</button>
@@ -254,13 +255,15 @@ button.on{border-color:var(--accent);color:var(--accent)}
 <div class="editp" id="editp" hidden></div>
 <div class="editp pastep" id="pastep" hidden></div>
 <div class="editp pastep" id="hhp" hidden></div>
+<div class="editp pastep" id="sharep" hidden></div>
 <div class="hint">Tap the right / left half of the table (or ←/→) to
 step actions · ↑/↓ change hands · the framed table above is the
 screenshot — controls stay outside it. Link to this exact spot: the
 URL hash updates as you step.</div>
 </div>
+<script>window.HASH0=location.hash</script>
 <script>
-const HANDS=[{"no":1,"stakes":"DBBP \u00b7 $25 ante","posts":[],"dead":0,"board":["Ts","9h","5s","6d"],"board2":["Qc","6c","4s","4h"],"players":[{"name":"SB","pos":"SB","cards":null,"stack":1500,"net":null},{"name":"BB","pos":"BB","cards":null,"stack":390,"net":null},{"name":"HERO","pos":"UTG","cards":["As","Qs","8s","6h"],"stack":1500,"net":null},{"name":"HJ","pos":"HJ","cards":null,"stack":1500,"net":null},{"name":"CO","pos":"CO","cards":null,"stack":1500,"net":null},{"name":"BU","pos":"BU","cards":null,"stack":1500,"net":null}],"events":[[1,"check","SB",null],[1,"bet","BB",150],[1,"call","HERO",150],[1,"fold","HJ",null],[1,"fold","CO",null],[1,"call","BU",150],[1,"fold","SB",null],[2,"allin","BB",215],[2,"call","HERO",215],[2,"fold","BU",null]],"pot":null,"pot_first":150,"winners":{},"straddle":null,"dbl":null,"bomb":true,"rit":null,"eq":null,"src":"friend_dbbp_2026-12-06","src_no":null,"yt":null,"t":0,"notes":"A friend's hand: not sure whether to call or raise the flop. Effective stacks 1500, BB short with just under 400."},{"no":2,"stakes":"5-Card DBBP \u00b7 $25 ante","posts":[],"dead":0,"board":["Jc","8s","3s"],"board2":["9h","8h","4d"],"players":[{"name":"SB","pos":"SB","cards":null,"stack":null,"net":null},{"name":"BB","pos":"BB","cards":null,"stack":3500,"net":null},{"name":"UTG","pos":"UTG","cards":null,"stack":500,"net":null},{"name":"HJ","pos":"HJ","cards":null,"stack":null,"net":null},{"name":"HERO","pos":"CO","cards":["As","Ks","Td","4h","4c"],"stack":3500,"net":null},{"name":"BU","pos":"BU","cards":null,"stack":700,"net":null}],"events":[[1,"check","SB",null],[1,"bet","BB",150],[1,"call","UTG",150],[1,"fold","HJ",null],[1,"call","HERO",150],[1,"allin","BU",700],[1,"fold","SB",null],[1,"raise","BB",2550],[1,"call","UTG",350]],"pot":null,"pot_first":150,"winners":{},"straddle":null,"dbl":null,"bomb":true,"rit":null,"eq":null,"src":"plo5_akt44_dbbp_2026-12-06","src_no":null,"yt":null,"t":0,"notes":"Not my hand, but a tough spot. Hero flops the NFD on board 1 and bottom set on board 2. Drawing to the nuts for half the pot, but on 984 we're so often dead to 99 or the nightmare 88. The $500 player probably has non-nutted stuff (else they'd jam the flop themselves), but the BB led pot and then got the rest in once the action was open."},{"no":3,"stakes":"$2/$5","posts":[["HERO","SB",2],["BB","BB",5]],"dead":0,"board":["8d","Td","8h","Qs","Kc"],"board2":[],"players":[{"name":"HERO","pos":"SB","cards":["Ks","Th","Ts","3s"],"stack":500,"net":null},{"name":"BB","pos":"BB","cards":null,"stack":500,"net":null},{"name":"UTG","pos":"UTG","cards":null,"stack":500,"net":null},{"name":"MP","pos":"MP","cards":null,"stack":500,"net":null},{"name":"CO","pos":"CO","cards":null,"stack":500,"net":null},{"name":"BU","pos":"BU","cards":null,"stack":500,"net":null}],"events":[[0,"fold","UTG",null],[0,"call","MP",5],[0,"call","CO",5],[0,"fold","BU",null],[0,"call","HERO",3],[0,"check","BB",null],[1,"check","HERO",null],[1,"check","BB",null],[1,"check","MP",null],[1,"check","CO",null],[2,"bet","HERO",10],[2,"fold","BB",null],[2,"call","MP",10],[2,"fold","CO",null],[3,"bet","HERO",40],[3,"fold","MP",null]],"pot":null,"pot_first":null,"winners":{},"straddle":null,"dbl":null,"bomb":null,"rit":null,"eq":null,"src":"sb_tens_full_2026-12-06","src_no":null,"yt":null,"t":0,"notes":"This spot comes up a lot where we're OOP with a strong hand, little interest and a small pot. I feel I miss a lot of value here. I could be convinced to play every street differently."},{"no":4,"stakes":"$5/$10/$20","posts":[["SB","SB",5],["BB","BB",10],["HERO","3B",20]],"dead":0,"board":["5s","2h","2d","6c","8s"],"board2":[],"players":[{"name":"SB","pos":"SB","cards":null,"stack":5000,"net":null},{"name":"BB","pos":"BB","cards":null,"stack":5000,"net":null},{"name":"HERO","pos":"3B","cards":null,"stack":5000,"net":null,"range":"AK66$ds"},{"name":"UTG","pos":"UTG","cards":null,"stack":5000,"net":null},{"name":"LJ","pos":"LJ","cards":null,"stack":5000,"net":null},{"name":"CO","pos":"CO","cards":null,"stack":5000,"net":null},{"name":"BTN","pos":"BTN","cards":null,"stack":5000,"net":null}],"events":[[0,"raise","UTG",75],[0,"call","LJ",75],[0,"call","CO",75],[0,"call","BTN",75],[0,"fold","SB",null],[0,"call","BB",65],[0,"call","HERO",55],[1,"check","BB",null],[1,"check","HERO",null],[1,"check","UTG",null],[1,"check","LJ",null],[1,"check","CO",null],[1,"check","BTN",null],[2,"check","BB",null],[2,"bet","HERO",150],[2,"fold","UTG",null],[2,"call","LJ",150],[2,"call","CO",150],[2,"call","BTN",150],[2,"fold","BB",null],[3,"bet","HERO",675],[3,"raise","LJ",1800]],"pot":null,"pot_first":null,"winners":{},"straddle":null,"dbl":null,"bomb":null,"rit":null,"eq":null,"src":"wynn_ak66_2026-12-06","src_no":null,"yt":null,"t":0,"notes":"Public 5/10/20 at the Wynn during wpt. Unknown opponent that is very active preflop. Wanted to fold but thought I might beat some overvalued 55 or KK82. Also how do you figure out bet sizing for 6 way turns and 4 way rivers?? Stacks weren't given: $5,000 each assumed."}];
+const HANDS=[{"no":1,"stakes":"DBBP \u00b7 $25 ante","posts":[],"dead":0,"board":["Ts","9h","5s","6d"],"board2":["Qc","6c","4s","4h"],"players":[{"name":"SB","pos":"SB","cards":null,"stack":1500,"net":null},{"name":"BB","pos":"BB","cards":null,"stack":390,"net":null},{"name":"HERO","pos":"UTG","cards":["As","Qs","8s","6h"],"stack":1500,"net":null},{"name":"HJ","pos":"HJ","cards":null,"stack":1500,"net":null},{"name":"CO","pos":"CO","cards":null,"stack":1500,"net":null},{"name":"BU","pos":"BU","cards":null,"stack":1500,"net":null}],"events":[[1,"check","SB",null],[1,"bet","BB",150],[1,"call","HERO",150],[1,"fold","HJ",null],[1,"fold","CO",null],[1,"call","BU",150],[1,"fold","SB",null],[2,"allin","BB",215],[2,"call","HERO",215],[2,"fold","BU",null]],"pot":null,"pot_first":150,"winners":{},"straddle":null,"dbl":null,"bomb":true,"rit":null,"eq":null,"src":"friend_dbbp_2026-12-06","src_no":null,"yt":null,"t":0,"notes":"A friend's hand: not sure whether to call or raise the flop. Effective stacks 1500, BB short with just under 400."},{"no":2,"stakes":"5-Card DBBP \u00b7 $25 ante","posts":[],"dead":0,"board":["Jc","8s","3s"],"board2":["9h","8h","4d"],"players":[{"name":"SB","pos":"SB","cards":null,"stack":null,"net":null},{"name":"BB","pos":"BB","cards":null,"stack":3500,"net":null},{"name":"UTG","pos":"UTG","cards":null,"stack":500,"net":null},{"name":"HJ","pos":"HJ","cards":null,"stack":null,"net":null},{"name":"HERO","pos":"CO","cards":["As","Ks","Td","4h","4c"],"stack":3500,"net":null},{"name":"BU","pos":"BU","cards":null,"stack":700,"net":null}],"events":[[1,"check","SB",null],[1,"bet","BB",150],[1,"call","UTG",150],[1,"fold","HJ",null],[1,"call","HERO",150],[1,"allin","BU",700],[1,"fold","SB",null],[1,"raise","BB",2550],[1,"call","UTG",350]],"pot":null,"pot_first":150,"winners":{},"straddle":null,"dbl":null,"bomb":true,"rit":null,"eq":null,"src":"plo5_akt44_dbbp_2026-12-06","src_no":null,"yt":null,"t":0,"notes":"Not my hand, but a tough spot. Hero flops the NFD on board 1 and bottom set on board 2. Drawing to the nuts for half the pot, but on 984 we're so often dead to 99 or the nightmare 88. The $500 player probably has non-nutted stuff (else they'd jam the flop themselves), but the BB led pot and then got the rest in once the action was open."},{"no":3,"stakes":"$2/$5","posts":[["HERO","SB",2],["BB","BB",5]],"dead":0,"board":["8d","Td","8h","Qs","Kc"],"board2":[],"players":[{"name":"HERO","pos":"SB","cards":["Ks","Th","Ts","3s"],"stack":500,"net":null},{"name":"BB","pos":"BB","cards":null,"stack":500,"net":null},{"name":"UTG","pos":"UTG","cards":null,"stack":500,"net":null},{"name":"MP","pos":"MP","cards":null,"stack":500,"net":null},{"name":"CO","pos":"CO","cards":null,"stack":500,"net":null},{"name":"BU","pos":"BU","cards":null,"stack":500,"net":null}],"events":[[0,"fold","UTG",null],[0,"call","MP",5],[0,"call","CO",5],[0,"fold","BU",null],[0,"call","HERO",3],[0,"check","BB",null],[1,"check","HERO",null],[1,"check","BB",null],[1,"check","MP",null],[1,"check","CO",null],[2,"bet","HERO",10],[2,"fold","BB",null],[2,"call","MP",10],[2,"fold","CO",null],[3,"bet","HERO",40],[3,"fold","MP",null]],"pot":null,"pot_first":null,"winners":{},"straddle":null,"dbl":null,"bomb":null,"rit":null,"eq":null,"src":"sb_tens_full_2026-12-06","src_no":null,"yt":null,"t":0,"notes":"This spot comes up a lot where we're OOP with a strong hand, little interest and a small pot. I feel I miss a lot of value here. I could be convinced to play every street differently."},{"no":4,"stakes":"$5/$10/$20","posts":[["SB","SB",5],["BB","BB",10],["HERO","3B",20]],"dead":0,"board":["5s","2h","2d","6c","8s"],"board2":[],"players":[{"name":"SB","pos":"SB","cards":null,"stack":2500,"net":null},{"name":"BB","pos":"BB","cards":null,"stack":2500,"net":null},{"name":"HERO","pos":"3B","cards":null,"stack":2500,"net":null,"range":"AK66$ds"},{"name":"UTG","pos":"UTG","cards":null,"stack":2500,"net":null},{"name":"LJ","pos":"LJ","cards":null,"stack":2500,"net":null},{"name":"CO","pos":"CO","cards":null,"stack":2500,"net":null},{"name":"BTN","pos":"BTN","cards":null,"stack":2500,"net":null}],"events":[[0,"raise","UTG",75],[0,"call","LJ",75],[0,"call","CO",75],[0,"call","BTN",75],[0,"fold","SB",null],[0,"call","BB",65],[0,"call","HERO",55],[1,"check","BB",null],[1,"check","HERO",null],[1,"check","UTG",null],[1,"check","LJ",null],[1,"check","CO",null],[1,"check","BTN",null],[2,"check","BB",null],[2,"bet","HERO",150],[2,"fold","UTG",null],[2,"call","LJ",150],[2,"call","CO",150],[2,"call","BTN",150],[2,"fold","BB",null],[3,"bet","HERO",675],[3,"raise","LJ",1800]],"pot":null,"pot_first":null,"winners":{},"straddle":null,"dbl":null,"bomb":null,"rit":null,"eq":null,"src":"wynn_ak66_2026-12-06","src_no":null,"yt":null,"t":0,"notes":"Public 5/10/20 at the Wynn during wpt. Unknown opponent that is very active preflop. Wanted to fold but thought I might beat some overvalued 55 or KK82. Also how do you figure out bet sizing for 6 way turns and 4 way rivers?? Stacks were around $2,500."}];
 const TITLES={"friend_dbbp_2026-12-06": "Friend's DBBP Hand", "plo5_akt44_dbbp_2026-12-06": "PLO5 DBBP: AKT44 Facing a Re-pot", "sb_tens_full_2026-12-06": "SB Tens Full, Limped Pot", "wynn_ak66_2026-12-06": "Wynn 5/10/20: AK66 Sixes Full vs a River Raise"};
 const STATS={};
 const SUIT={s:"♠",h:"♥",d:"♦",c:"♣"};
@@ -980,7 +983,7 @@ fromHash();
 .pastep .pnote{color:var(--ink-3);font-size:12px;margin-top:4px}
 .pastep .pnote.bad{color:var(--red)}
 .pastep ul{margin:4px 0 0;padding-left:18px}
-#pastebtn.on,#hhbtn.on{outline:2px solid var(--ink-3)}
+#pastebtn.on,#hhbtn.on,#sharebtn.on{outline:2px solid var(--ink-3)}
 </style>
 <script>
 /* ---- paste a hand: shorthand (parsed here) or prose / a screenshot
@@ -1415,12 +1418,14 @@ function addHand(text,title,{open=true,store=true}={}){
   const no=Math.max(0,...HANDS.map(h=>h.no))+1;
   const h=Object.assign(r.hand,{no,src:"pasted-"+no,pasted:true});
   HANDS.push(h);byNo[no]=h;TITLES[h.src]=title||("Pasted hand "+no);
+  (window.pastedText=window.pastedText||{})[no]={text,title:TITLES[h.src]};
   if(store){saved.push({text,title:TITLES[h.src]});save(saved);}
   h.savedIdx=store?saved.length-1:h.savedIdx;
   setWho("");
   if(open){setHand(no,0);EDITING=true;sync();}
   return r;
 }
+window.addPastedHand=addHand;
 // bring back this browser's pasted hands
 saved.forEach((s,i)=>{try{const r=addHand(s.text,s.title,{open:false,store:false});
   HANDS[HANDS.length-1].savedIdx=i;}catch(e){}});
@@ -1653,6 +1658,70 @@ panel.addEventListener("click",async ev=>{
 for(const id of ["pick","editp","prevH","nextH"]){const el=document.getElementById(id);
   if(el){el.addEventListener("change",()=>{if(!panel.hidden)setTimeout(render,0);});
     el.addEventListener("click",()=>{if(!panel.hidden)setTimeout(render,0);});}}
+})();
+
+// 🔗 Share: a link to the hand on screen, always on the public GitHub site.
+// Hands built into the site link by name (#s=<key>), so the link survives
+// the site's hands being renumbered. A pasted hand lives only in the
+// sharer's browser, so its text rides in the link (#paste=...) and the
+// recipient's page parses it on open.
+(()=>{
+const SITE="https://mrjayis.github.io/hand-replayer/";
+const b64=s=>btoa(unescape(encodeURIComponent(s))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+const unb64=s=>decodeURIComponent(escape(atob(s.replace(/-/g,"+").replace(/_/g,"/"))));
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+function linkFor(h){
+  if(h.pasted){
+    const s=(window.pastedText||{})[h.no];
+    if(!s)return null;
+    return SITE+"#paste="+b64(JSON.stringify({t:s.text,n:s.title||""}));
+  }
+  return SITE+"#s="+encodeURIComponent(h.src);
+}
+
+// open a shared link
+function fromLink(){
+  const hash=window.HASH0||"";
+  const s=hash.match(/[#&]s=([^&]+)/);
+  if(s){const k=decodeURIComponent(s[1]);const h=HANDS.find(x=>x.src===k);
+    if(h){setWho("");setHand(h.no,0);}return;}
+  const p=hash.match(/[#&]paste=([^&]+)/);
+  if(p){try{const o=JSON.parse(unb64(p[1]));
+      const ex=HANDS.find(x=>x.pasted&&(window.pastedText||{})[x.no]?.text===o.t);
+      if(ex){setWho("");setHand(ex.no,0);}
+      else window.addPastedHand(o.t,o.n||"Shared hand",{open:false,store:true}),
+        setWho(""),setHand(HANDS[HANDS.length-1].no,0);
+    }catch(e){console.warn("bad shared hand",e);}}
+}
+fromLink();
+
+const btn=document.getElementById("sharebtn"),panel=document.getElementById("sharep");
+btn.onclick=()=>{
+  if(!panel.hidden){panel.hidden=true;btn.classList.remove("on");return;}
+  const h=byNo[H.no],url=h&&linkFor(h);
+  panel.hidden=false;btn.classList.add("on");
+  panel.innerHTML=`<div class="ehead"><b>Share this hand</b><span style="flex:1"></span>`+
+    `<button data-do="close">done</button></div>`+
+    (url?`<div class="prow"><input id="shurl" readonly value="${esc(url)}" style="flex:1;min-width:0">`+
+      `<button data-do="copy" class="pri">Copy link</button></div>`+
+      `<div class="pnote" id="shmsg">${h.pasted?
+        "The hand's text is inside the link, so anyone can open it. Changes made in ✎ Edit aren't included.":
+        "Opens this hand on the public replayer site."}</div>`:
+      `<div class="pnote bad">This hand can't be shared.</div>`);
+};
+panel.addEventListener("click",async ev=>{
+  const b=ev.target.closest("button");if(!b)return;
+  if(b.dataset.do==="close"){panel.hidden=true;btn.classList.remove("on");return;}
+  if(b.dataset.do==="copy"){
+    const inp=document.getElementById("shurl"),msg=document.getElementById("shmsg");
+    let ok=false;
+    try{await navigator.clipboard.writeText(inp.value);ok=true;}catch(e){}
+    if(!ok){inp.select();try{ok=document.execCommand("copy");}catch(e){}}
+    msg.textContent=ok?"Copied.":"Select the link above and copy it.";
+    if(!ok)inp.select();
+  }
+});
 })();
 
 </script>
