@@ -227,6 +227,7 @@ button.on{border-color:var(--accent);color:var(--accent)}
   <span class="streets" id="streets"></span>
   <button id="back">◀ back</button>
   <button id="fwd">action ▶</button>
+  <button id="hhbtn" title="this hand (with your edits) as a PokerStars hand history">⤓ Hand history</button>
   <button id="pastebtn" title="paste a hand history: shorthand, or prose / a screenshot for Claude to read">＋ Paste hand</button>
   <button id="edit" title="change the actions and sizes of this hand to see how the pot and the price change">✎ Edit</button>
   <a class="btn" id="calc" target="_blank" rel="noopener"
@@ -237,6 +238,7 @@ button.on{border-color:var(--accent);color:var(--accent)}
 <div class="expmsg" id="expmsg"></div>
 <div class="editp" id="editp" hidden></div>
 <div class="editp pastep" id="pastep" hidden></div>
+<div class="editp pastep" id="hhp" hidden></div>
 <div class="hint">Tap the right / left half of the table (or ←/→) to
 step actions · ↑/↓ change hands · the framed table above is the
 screenshot — controls stay outside it. Link to this exact spot: the
@@ -880,7 +882,7 @@ fromHash();
 .pastep .pnote{color:var(--ink-3);font-size:12px;margin-top:4px}
 .pastep .pnote.bad{color:var(--red)}
 .pastep ul{margin:4px 0 0;padding-left:18px}
-#pastebtn.on{outline:2px solid var(--ink-3)}
+#pastebtn.on,#hhbtn.on{outline:2px solid var(--ink-3)}
 </style>
 <script>
 /* ---- paste a hand: shorthand (parsed here) or prose / a screenshot
@@ -1215,6 +1217,160 @@ panel.addEventListener("click",async ev=>{
 // light up the Claude button where the page can ask Claude
 (async()=>{try{if(window.claude&&claude.use){const s=await claude.use("sample");
   if(s){sample=s;if(!panel.hidden)render();}}}catch(e){}})();
+})();
+
+/* ---- export the hand on screen (edits and pasted hands included) as a
+   PokerStars hand history. Double-board hands write each street's two
+   boards as FIRST/SECOND, the way PokerStars writes run-it-twice boards;
+   trackers built for single-board hands may not import those. ---- */
+(function(){
+const money=x=>"$"+(Math.round(x*100)/100).toFixed(Number.isInteger(Math.round(x*100)/100)?0:2);
+const NAME={SB:"small blind",BB:"big blind"};
+function toHH(h){
+  const n=h.players.length;
+  const nums=(h.stakes||"").match(/\$?(\d+(?:\.\d+)?)\s*\/\s*\$?(\d+(?:\.\d+)?)/);
+  const ante=h.bomb?Math.round((h.pot_first||0)/n*100)/100:0;
+  let sb=nums?+nums[1]:0,bb=nums?+nums[2]:0;
+  if(!nums){const p=h.posts||[];sb=(p.find(x=>x[1]==="SB")||[0,0,ante])[2];bb=(p.find(x=>x[1]==="BB")||[0,0,ante])[2];}
+  const cards=Math.max(4,...h.players.map(p=>(p.cards||[]).length));
+  const game=(cards===4?"":cards+" Card ")+"Omaha Pot Limit";
+  const known=h.players.map(p=>p.stack).filter(x=>x!=null);
+  const dflt=known.length?Math.max(...known):100*(bb||ante||1);
+  const stack={};h.players.forEach(p=>stack[p.name]=p.stack!=null?p.stack:dflt);
+  const guessed=h.players.filter(p=>p.stack==null).map(p=>p.name);
+  const seat={};h.players.forEach((p,i)=>seat[p.name]=i+1);
+  const bu=h.players.find(p=>p.pos==="BU"||p.pos==="BTN")||h.players[n-1];
+  const hero=h.players.find(p=>p.name==="HERO")||h.players.find(p=>p.cards&&p.cards.length);
+  const d=new Date(),pad=x=>String(x).padStart(2,"0");
+  const ts=`${d.getFullYear()}/${pad(d.getMonth()+1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  const L=[];
+  L.push(`PokerStars Hand #${Date.now()}${h.no}: ${game} (${money(h.bomb?ante:sb)}/${money(h.bomb?ante:bb)} USD) - ${ts} ET`);
+  L.push(`Table '${(TITLES[h.src]||"Replayer").replace(/'/g,"")}' ${n}-max Seat #${seat[bu.name]} is the button`);
+  h.players.forEach(p=>L.push(`Seat ${seat[p.name]}: ${p.name} (${money(stack[p.name])} in chips)`));
+  // money state
+  const total={},bets={},live=new Set(h.players.map(p=>p.name)),allin=new Set(),foldSt={};
+  h.players.forEach(p=>{total[p.name]=0;bets[p.name]=0;});
+  let dead=0;
+  const left=nm=>stack[nm]-total[nm];
+  const put=(nm,a)=>{a=Math.min(a,left(nm));bets[nm]+=a;total[nm]+=a;if(left(nm)<=0)allin.add(nm);return a;};
+  if(h.bomb)h.players.forEach(p=>{const a=Math.min(ante,left(p.name));total[p.name]+=a;
+    L.push(`${p.name}: posts the ante ${money(a)}`);});
+  else (h.posts||[]).forEach(([nm,lbl,amt])=>{const a=put(nm,amt);
+    L.push(`${nm}: posts ${NAME[lbl]||"straddle"} ${money(a)}${allin.has(nm)?" and is all-in":""}`);});
+  L.push("*** HOLE CARDS ***");
+  if(hero&&hero.cards)L.push(`Dealt to ${hero.name} [${hero.cards.join(" ")}]`);
+  const SN=["","FLOP","TURN","RIVER"],need=[0,3,4,5];
+  let street=0,needs=new Set(h.players.map(p=>p.name)),lastAgg=null;
+  const maxBet=()=>Math.max(0,...Object.values(bets));
+  function deal(st){
+    for(const k in bets)bets[k]=0;
+    needs=new Set([...live].filter(x=>!allin.has(x)));
+    const b1=h.board.slice(0,need[st]),b2=(h.board2||[]).slice(0,need[st]);
+    const fmtB=b=>st===1?`[${b.join(" ")}]`:`[${b.slice(0,-1).join(" ")}] [${b[b.length-1]}]`;
+    if(b2.length){L.push(`*** FIRST ${SN[st]} *** ${fmtB(b1)}`);L.push(`*** SECOND ${SN[st]} *** ${fmtB(b2)}`);}
+    else L.push(`*** ${SN[st]} *** ${fmtB(b1)}`);
+  }
+  for(const [st,kind,nm,amt] of h.events){
+    if(kind==="straddle")continue;
+    while(street<st){street++;if(h.board.length>=need[street]||h.events.some(e=>e[0]===street))deal(street);}
+    const mine=bets[nm],mb=maxBet(),toCall=mb-mine;
+    let line;
+    if(kind==="fold"){live.delete(nm);foldSt[nm]=street;line="folds";}
+    else if(kind==="check")line="checks";
+    else if(kind==="call"){const a=put(nm,amt!=null?amt:toCall);line=a>0?`calls ${money(a)}`:"checks";}
+    else{ // bet / raise / allin: amt is the street total
+      let to=kind==="allin"?mine+left(nm):(amt??mb);
+      to=Math.min(to,mine+left(nm));
+      if(to<=mb){const a=put(nm,to-mine);line=a>0?`calls ${money(a)}`:"checks";}
+      else{put(nm,to-mine);lastAgg=nm;
+        line=mb>0?`raises ${money(to-mb)} to ${money(to)}`:`bets ${money(to)}`;
+        needs=new Set([...live].filter(x=>!allin.has(x)));}
+    }
+    needs.delete(nm);
+    L.push(`${nm}: ${line}${allin.has(nm)&&kind!=="fold"&&kind!=="check"?" and is all-in":""}`);
+  }
+  // deal any board left once the action is over (all-in run-outs)
+  const pending=[...needs].filter(x=>live.has(x)&&!allin.has(x)&&(live.size>1));
+  const done=live.size===1||pending.length===0;
+  if(done&&live.size>1)while(street<3&&h.board.length>=need[street+1]){street++;deal(street);}
+  // uncalled bet back to the biggest bettor when nobody matched it
+  if(done){
+    // only this street's bets can be uncalled: earlier streets were matched
+    const order=Object.keys(bets).sort((a,b)=>bets[b]-bets[a]);
+    const top=order[0],second=bets[order[1]]||0;
+    if(bets[top]>second&&(live.size===1||live.has(top))){
+      const back=bets[top]-second;total[top]-=back;bets[top]-=back;
+      L.push(`Uncalled bet (${money(back)}) returned to ${top}`);}
+  }
+  const pot=Object.values(total).reduce((a,b)=>a+b,0)+dead;
+  let winner=null;
+  if(done&&live.size===1){winner=[...live][0];L.push(`${winner} collected ${money(pot)} from pot`);}
+  else if(done){
+    L.push("*** SHOW DOWN ***");
+    h.players.filter(p=>live.has(p.name)).forEach(p=>
+      L.push(p.cards?`${p.name}: shows [${p.cards.join(" ")}]`:`${p.name}: mucks hand`));
+  }
+  L.push("*** SUMMARY ***");
+  L.push(`Total pot ${money(pot)} | Rake $0`);
+  if(h.board2&&h.board2.length){L.push(`FIRST Board [${h.board.join(" ")}]`);L.push(`SECOND Board [${h.board2.join(" ")}]`);}
+  else if(h.board.length)L.push(`Board [${h.board.join(" ")}]`);
+  const SNAME=["Flop","Flop","Turn","River"];
+  h.players.forEach(p=>{
+    const nm=p.name,tag=nm===bu.name?" (button)":p.pos==="SB"?" (small blind)":p.pos==="BB"?" (big blind)":"";
+    let s;
+    if(nm===winner)s=`collected (${money(pot)})`;
+    else if(foldSt[nm]!=null)s=foldSt[nm]===0?`folded before Flop${total[nm]===(h.bomb?ante:0)?" (didn't bet)":""}`:`folded on the ${SNAME[foldSt[nm]]}`;
+    else if(!done)s="still in the hand";
+    else s=p.cards?`showed [${p.cards.join(" ")}]`:"mucked";
+    L.push(`Seat ${seat[nm]}: ${nm}${tag} ${s}`);
+  });
+  return {text:L.join("\n")+"\n",guessed,done,dbl:!!(h.board2&&h.board2.length)};
+}
+globalThis.handToPokerStars=toHH;
+
+const btn=document.getElementById("hhbtn"),panel=document.getElementById("hhp");
+let downloads=null;
+(async()=>{try{if(window.claude&&claude.use)downloads=await claude.use("downloads");}catch(e){}})();
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let cur=null;
+function render(){
+  cur=toHH(H);
+  const notes=[];
+  if(H.edited)notes.push("this is your edited version of the hand");
+  if(cur.guessed.length)notes.push(`no stack for ${cur.guessed.join(", ")}: exported with the biggest known stack`);
+  if(!cur.done)notes.push("the hand stops before the action finished, so no pot is awarded");
+  if(cur.dbl)notes.push("the two boards are written as FIRST/SECOND, as in a run-it-twice hand: trackers may not import it");
+  panel.innerHTML=`<div class="ehead"><b>PokerStars hand history</b><span style="flex:1"></span>`+
+    `<button data-do="copy">Copy</button><button data-do="save">⤓ Download .txt</button>`+
+    `<button data-do="close">done</button></div>`+
+    `<textarea readonly rows="14">${esc(cur.text)}</textarea>`+
+    `<div class="pnote" id="hhmsg">${notes.map(esc).join(" · ")}</div>`;
+}
+const msg=(m)=>{const e=document.getElementById("hhmsg");if(e)e.textContent=m;};
+btn.onclick=()=>{panel.hidden=!panel.hidden;btn.classList.toggle("on",!panel.hidden);if(!panel.hidden)render();};
+panel.addEventListener("click",async ev=>{
+  const b=ev.target.closest("button");if(!b)return;const d=b.dataset.do;
+  if(d==="close"){panel.hidden=true;btn.classList.remove("on");return;}
+  const name=((TITLES[H.src]||"hand").replace(/[^\w-]+/g,"_").replace(/^_|_$/g,"")||"hand")+".txt";
+  if(d==="copy"){
+    const ta=panel.querySelector("textarea");
+    try{await navigator.clipboard.writeText(cur.text);msg("copied");}
+    catch(e){ta.select();try{document.execCommand("copy");msg("copied");}catch(e2){msg("select the text and copy it");}}
+  }
+  if(d==="save"){
+    if(downloads){
+      try{await downloads.save({filename:name,data:cur.text});msg("saved "+name);}
+      catch(e){msg(e&&e.code==="declined"?"not saved":e&&e.code==="rate_limited"?"a save prompt is already open":"couldn't save here: use Copy");}
+    }else{
+      const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([cur.text],{type:"text/plain"}));
+      a.download=name;document.body.appendChild(a);a.click();a.remove();msg("saved "+name);
+    }
+  }
+});
+// refresh when the hand changes (hand picker, edits)
+for(const id of ["pick","editp","prevH","nextH"]){const el=document.getElementById(id);
+  if(el){el.addEventListener("change",()=>{if(!panel.hidden)setTimeout(render,0);});
+    el.addEventListener("click",()=>{if(!panel.hidden)setTimeout(render,0);});}}
 })();
 
 </script>
