@@ -318,6 +318,9 @@ function steps(h){
   const evMax=Math.max(0,...h.events.map(e=>e[0]));
   const bdSt=h.board.length>=5?3:h.board.length===4?2:
     h.board.length>=3?1:0;
+  // a typed-in hand with no known result ends on its last action: there
+  // is nothing more to show than what we were told
+  if(h.src_no==null&&!Object.keys(h.winners||{}).length)return out;
   out.push({k:"end",st:Math.min(3,Math.max(evMax,bdSt))});
   return out;
 }
@@ -600,7 +603,7 @@ function render(){
   document.getElementById("fwd").disabled=I===S.length-1;
   const chips=[["Preflop",0],["Flop",1],["Turn",2],["River",3],["Result",99]];
   document.getElementById("streets").innerHTML=chips.map(([nm,sn])=>{
-    const has=sn===0||sn===99||S.some(s=>s.k==="deal"&&s.st===sn);
+    const has=sn===0||(sn===99?S.some(s=>s.k==="end"):S.some(s=>s.k==="deal"&&s.st===sn));
     const on=sn===99?st.end:(!st.end&&st.street===sn);
     return has?`<button data-st="${sn}" class="${on?"on":""}">${nm}</button>`:"";
   }).join("");
