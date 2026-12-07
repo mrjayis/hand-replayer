@@ -100,6 +100,9 @@ h1{font-family:"Avenir Next Condensed","Arial Narrow",Impact,sans-serif;
   transition:opacity .15s}
 .seat.folded{opacity:.38}
 .seat .cards{display:flex;gap:3px;min-height:26px}
+.seat .rng{font:600 11.5px/1.3 ui-monospace,Menlo,monospace;padding:3px 7px;border-radius:6px;
+  background:var(--chip);color:var(--ink);border:1px dashed var(--ink-3);max-width:150px;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;align-self:center}
 .plate{background:var(--panel);border:1px solid var(--line);border-radius:7px;
   padding:4px 10px 5px;text-align:center;min-width:118px;
   box-shadow:0 1px 4px rgba(0,0,0,.10)}
@@ -490,7 +493,10 @@ function stageHTML(H,S,I){
     const s=STATS[p.name];
     const eqv=eq&&eq[p.name]!=null&&!folded?
       `<span class="eqp">${Math.round(eq[p.name]*100)}%</span>`:"";
-    const cards=(p.cards||[]).map(c=>cardHTML(c)).join("");
+    // a seat may carry a PPT / Odds Oracle range instead of known cards
+    const cards=p.cards&&p.cards.length?p.cards.map(c=>cardHTML(c)).join(""):
+      p.range?`<span class="rng" title="range: ${p.range.replace(/[&<>"']/g,"")}">${
+        p.range.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;")}</span>`:"";
     const netln=st.end&&p.net?` · ${sfmt(p.net)}`:"";
     const liveStk=p.stack==null?null:
       st.end&&!H.edited?p.stack+(p.net||0):p.stack-st.put[p.name];
@@ -740,11 +746,12 @@ function setHand(no,a){
  * both boards, anything else single-board */
 const CALC="https://mrjayis.github.io/plo-dbbp-equity-calculator/";
 function calcLink(h,st){
-  const ncards=(h.players.find(p=>p.cards)||{cards:[1,2,3,4]}).cards.length;
+  const ncards=(h.players.find(p=>p.cards&&p.cards.length)||{cards:Array(h.ncards||4)}).cards.length;
   const live=h.players.filter(p=>!st.folded[p.name]);
   const seats=[],rs=[];
   live.forEach((p,k)=>{
     if(p.cards&&p.cards.length===ncards)seats.push(p.cards.join(""));
+    else if(p.range){seats.push("-");rs.push(`r${k+1}=`+encodeURIComponent(p.range));}
     else{seats.push("-");rs.push(`r${k+1}=`+encodeURIComponent(Array(ncards).fill("Xx").join(" ")));}
   });
   const upto={0:0,1:3,2:4,3:5}[st.street]??0;
@@ -920,13 +927,38 @@ function norm(t){
     .replace(/\b([2-9tjqka])([SHDC])\b/g,(m,r,s)=>r.toUpperCase()+s.toLowerCase())
     .replace(/\b([2-9tjqka])([shdc])(?=[\s,/:.;)]|$|[2-9TJQKAtjqka][shdcSHDC])/g,
       (m,r,s)=>r.toUpperCase()+s);}
+/* does this look like ProPokerTools / Odds Oracle range syntax? Ranks
+   (AKQJT9-2, R/O/N rank variables, * any), suits s h d c and suit
+   variables w x y z, macros ($ds, $np...), top-% (15%), ! not, : and,
+   , or, - spans, [..] lists, @ weights, a leading = to force a range.
+   The calculator parses it; here it is only recognised and carried. */
+function isPPT(s){
+  const t=s.replace(/\$[A-Za-z0-9]+/g,"$").replace(/\s+/g,"");
+  if(!t||/^\d+(?:\.\d+)?(?:bb|k)?$/i.test(t))return false;
+  if(!/^[=!]?[AKQJTakqjtRON2-9shdcwxyz*%@:\[\],\-!().0-9$]+$/.test(t))return false;
+  return /[AKQJTRON*$%\[]/.test(t)||/[2-9][shdcwxyz2-9AKQJT]/.test(t);
+}
 function cardsIn(s){return [...s.matchAll(CARD)].map(m=>m[1]+m[2]);}
 
 function parse(raw){
   const warn=[],notes=[];
-  const lines=raw.split(/\n/);
+  const lines=raw.split(/\n|\.\s+/);   // sentences count as lines
   lines.forEach(l=>{const m=l.match(/^\s*#\s*(?:assumed:?)?\s*(.*)/i);if(m&&m[1])notes.push(m[1]);});
-  const text=norm(lines.filter(l=>!/^\s*#/.test(l)).join("\n"));
+  // seat declarations on their own line: exact cards or a PPT / Odds
+  // Oracle range ("Hero UTG AsQs8s6", "BB range: AA$ds,KK:$ss", "BU: 15%!RR")
+  const decl=[];
+  const kept=lines.filter(l=>!/^\s*#/.test(l)).filter(l=>{
+    const m=l.match(new RegExp("^\\s*(?:hero\\b\\s*(?:\\(?\\s*("+POSRE+")\\s*\\)?)?|("+POSRE+")\\b(?:\\s*\\(\\s*hero\\s*\\))?)"+
+      "\\s*(?:range|has|holds|hand|cards)?\\s*[:=]?\\s*(.+?)\\s*$","i"));
+    if(!m)return true;
+    const rest=m[3];
+    if(VERB.test(rest)&&!/[$%\[]/.test(rest))return true;
+    const isHero=/^\s*hero/i.test(l)||/\(\s*hero\s*\)/i.test(l);
+    const exact=norm(rest).replace(/[\s,]+/g,"");
+    if(/^(?:[2-9TJQKA][shdc]){2,6}$/.test(exact)){decl.push({hero:isHero,pos:m[1]||m[2],cards:cardsIn(exact)});return false;}
+    if(isPPT(rest)){decl.push({hero:isHero,pos:m[1]||m[2],range:rest.trim()});return false;}
+    return true;});
+  const text=norm(kept.join("\n"));
   const kw=[...text.matchAll(/\b(pre-?flop|flop|turn|river)\b/gi)];
   const header=kw.length?text.slice(0,kw[0].index):text;
   const bomb=/\b(dbbp|bomb|double[- ]?board)/i.test(text);
@@ -964,12 +996,15 @@ function parse(raw){
   const posOf=tok=>{const t=tok.toUpperCase().replace(/\s+/g," ").replace(/UTG ?\+ ?/,"UTG+");
     return t==="HERO"?"HERO":resolve(t,n);};
   // hero
-  let heroPos=null,heroCards=null;
-  const hc=text.match(/hero\b[^\n.;]*?((?:[2-9TJQKA][shdc][\s,]*){2,6})/i);
+  let heroPos=null,heroCards=null,heroRange=null;const ranges={},declCards={};
+  for(const d of decl){const p=d.pos?posOf(d.pos):null;
+    if(d.hero){if(p&&p!=="HERO")heroPos=p;if(d.cards)heroCards=d.cards;else heroRange=d.range;}
+    else if(p&&p!=="HERO"){if(d.cards)declCards[p]=d.cards;else ranges[p]=d.range;}}
+  const hc=heroCards||heroRange?null:text.match(/hero\b[^\n.;]*?((?:[2-9TJQKA][shdc][\s,]*){2,6})/i);
   if(hc)heroCards=cardsIn(hc[1]);
   const hp=text.match(new RegExp("hero\\b[^\\n.;,]{0,25}?\\b("+POSRE+")\\b|\\b("+POSRE+
     ")\\b\\s*\\(?hero","i"));
-  if(hp){const p=posOf(hp[1]||hp[2]);if(p&&p!=="HERO")heroPos=p;}
+  if(hp&&!heroPos){const p=posOf(hp[1]||hp[2]);if(p&&p!=="HERO")heroPos=p;}
   // stacks
   const deflt=bomb?Math.max(1000,(ante||10)*60):100*bb;
   const stack={};PRE.forEach(p=>stack[p]=null);
@@ -977,16 +1012,19 @@ function parse(raw){
   let base=sm?amt(sm[1]+(sm[2]||"")):null;
   if(base==null){base=deflt;warn.push(`no stacks given: ${fmt(base)} each`);}
   PRE.forEach(p=>stack[p]=base);
-  header.split(/[.;\n]|,(?!\d)/).forEach(cl=>{
+  header.split(/[.;\n]/).forEach(cl=>{
     if(!/stack|short|deep|effective|has|with \$?\d|\d+\s*bb/i.test(cl))return;
     for(const m of cl.matchAll(new RegExp("\\b("+POSRE+")\\b[a-z\\s']{0,40}?\\$?(\\d{2,}(?:\\.\\d+)?)\\s*(k|bb)?\\b","gi"))){
       let p=posOf(m[1]);if(p==="HERO")p=heroPos;
       if(p&&!/^\s*(?:players|ante)/i.test(cl.slice(m.index+m[0].length)))stack[p]=amt(m[2]+(m[3]||""));}
   });
+  // stacks are read before the ante: a bomb pot's antes are already in the pot
+  if(bomb)PRE.forEach(p=>{if(stack[p]!=null)stack[p]=Math.round((stack[p]-ante)*100)/100;});
   // other players' cards: "BB shows Kd Kh 5c 2s"
   const shown={};
   for(const m of text.matchAll(new RegExp("\\b("+POSRE+")\\b[^,.;\\n]{0,15}?(?:shows?|showed|has|had|holds?|held|:)\\s*((?:[2-9TJQKA][shdc][\\s,]*){2,6})","gi"))){
     const p=posOf(m[1]);if(p&&p!=="HERO")shown[p]=cardsIn(m[2]);}
+  Object.assign(shown,declCards);
   // betting state
   const live=new Set(PRE),allin=new Set(),put={},bets={};
   PRE.forEach(p=>put[p]=0);
@@ -1091,16 +1129,22 @@ function parse(raw){
   }
   if(!acted&&!board.length)throw new Error("couldn't find any actions or board cards");
   if(!heroPos)warn.push("no hero found");
-  else if(!heroCards)warn.push("hero's cards not read (write them like As Qs 8s 6h)");
+  else if(!heroCards&&!heroRange)warn.push("hero's cards not read (write them like As Qs 8s 6h, or a PPT range like AsKsT44)");
   if(bomb&&!board2.length)warn.push("bomb pot with one board read");
   const name=p=>p===heroPos?"HERO":p;
-  const players=SEAT.map(p=>({name:name(p),pos:p,
+  const rangeOf=p=>p===heroPos?(heroCards?null:heroRange):(shown[p]?null:ranges[p]||null);
+  const exactN=[heroCards,...Object.values(shown)].filter(Boolean).map(c=>c.length);
+  const simpleN=[heroRange,...Object.values(ranges)].filter(r=>r&&!/[,%\[\]:!@]/.test(r))
+    .map(r=>(r.replace(/\$[A-Za-z0-9]+/g,"").match(/[AKQJT2-9RON*]/gi)||[]).length).filter(k=>k>=4&&k<=6);
+  const kwN=/\b(?:plo|pl)?\s*([56])[- ]?card|\bplo\s*([56])\b|\b(5|6)\s*-?card/i.exec(raw);
+  const ncards=exactN[0]||(kwN?+(kwN[1]||kwN[2]||kwN[3]):0)||simpleN[0]||4;
+  const players=SEAT.map(p=>({name:name(p),pos:p,range:rangeOf(p),
     cards:p===heroPos?heroCards:(shown[p]||null),
-    stack:stack[p]==null?null:Math.round((stack[p]-(bomb?ante:0))*100)/100,net:null}));
+    stack:stack[p],net:null}));
   return {hand:{stakes:bomb?`DBBP · ${fmt(ante)} ante`:`${fmt(sb)}/${fmt(bb)}`,
     posts:bomb?[]:[[name("SB"),"SB",sb],[name("BB"),"BB",bb]],dead:0,board,board2,players,
     events:ev.map(e=>[e[0],e[1],name(e[2]),e[3]]),pot:null,pot_first:bomb?ante*n:null,
-    winners:{},straddle:null,dbl:null,bomb,rit:null,eq:null,src_no:null,yt:null,t:0},
+    winners:{},straddle:null,dbl:null,bomb,rit:null,eq:null,src_no:null,yt:null,t:0,ncards},
     warn,notes};
 }
 
@@ -1122,6 +1166,7 @@ Rules:
 - Amounts are chips; if the source gives big blinds, write them like 2bb. For a bet or raise write the street total ("raise to 30"). Calls need no amount.
 - Cards: rank then lowercase suit (As Td 8h), T for ten. In a four-colour screenshot: black or grey = spades, red = hearts, blue = diamonds, green = clubs.
 - Bomb pots have no Preflop line; put both boards on each street line separated by " / ".
+- If a player's exact cards aren't known but something is (a description, a range, partial suits), give that seat its own line in ProPokerTools / Odds Oracle syntax instead of cards, e.g. "Hero CO AsKsT44" (A and K of spades, other suits unknown), "BB range: AA$ds,KK$ds", "BU: 15%!RR". Only for what the source says; leave unknown opponents out.
 - If the source leaves something out (stacks, stakes, a suit), choose something sensible and say so in the "# assumed:" line.`;
 
 const KEY="pastedHands.v1";
@@ -1164,6 +1209,7 @@ function render(msg){
     `<div class="pnote">${sample?
       "Prose, shorthand or a pasted screenshot: Claude rewrites it as shorthand (shown above so you can check it), then it loads. ":
       "Shorthand like the example. Write the actor on each action; skipped seats fold (or check when nobody has bet). "}`+
+    `Unknown cards can be a PPT / Odds Oracle range on its own line ("BB range: AA$ds,KK", "Hero CO AsKsT44"): it shows on the seat and goes to the ⚖ calculator. `+
     `Amounts: a bet or raise is the street total; calls need none; "pot", "half pot", "2bb" and "allin" work. `+
     `The hand opens in ✎ Edit so you can fix anything misread. Pasted hands stay in this browser only.</div>`;
   if(msg)setMsg(msg);
@@ -1232,7 +1278,7 @@ function toHH(h){
   const ante=h.bomb?Math.round((h.pot_first||0)/n*100)/100:0;
   let sb=nums?+nums[1]:0,bb=nums?+nums[2]:0;
   if(!nums){const p=h.posts||[];sb=(p.find(x=>x[1]==="SB")||[0,0,ante])[2];bb=(p.find(x=>x[1]==="BB")||[0,0,ante])[2];}
-  const cards=Math.max(4,...h.players.map(p=>(p.cards||[]).length));
+  const cards=Math.max(h.ncards||4,...h.players.map(p=>(p.cards||[]).length));
   const game=(cards===4?"":cards+" Card ")+"Omaha Pot Limit";
   const known=h.players.map(p=>p.stack).filter(x=>x!=null);
   const dflt=known.length?Math.max(...known):100*(bb||ante||1);
