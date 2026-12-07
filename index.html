@@ -45,6 +45,9 @@ h1{font-family:"Avenir Next Condensed","Arial Narrow",Impact,sans-serif;
 .ntag{display:inline-block;background:#2b3550;color:#9fc3ff;font-size:11px;
   padding:1px 6px;margin-left:6px;border-radius:9px}
 .sub{color:var(--ink-2);margin:4px 0 14px;font-size:13.5px}
+.hnotes{margin:-6px 0 14px;padding:10px 12px;border-left:3px solid var(--accent);
+  background:var(--panel);border-radius:0 8px 8px 0;font-size:13.5px;line-height:1.5;
+  color:var(--ink);white-space:pre-wrap;max-width:72ch}
 .sub a{color:var(--blue);text-decoration:none}
 
 /* ---- stage (the screenshot area) ---- */
@@ -178,6 +181,8 @@ button.on{border-color:var(--accent);color:var(--accent)}
 .editp td.hint2 .bad{color:var(--red)}
 .editp button{padding:2px 8px;font-size:12.5px}
 .editp .estk{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;margin:0 0 8px;font-size:13px}
+.editp textarea.enotes{flex:1;min-width:240px;font:inherit;font-size:13px;padding:4px 8px;
+  border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--ink)}
 .editp input.ehand{width:120px;font-family:ui-monospace,Menlo,monospace}
 .editp .enote{color:var(--ink-3);font-size:11.5px;margin-top:6px}
 /* phones: portrait table (vertical oval), compact plates, touch-size
@@ -225,6 +230,7 @@ button.on{border-color:var(--accent);color:var(--accent)}
 <div class="eyebrow">Pokerhud</div>
 <h1>Hand replayer</h1>
 <div class="sub" id="sub"></div>
+<div class="hnotes" id="hnotes" hidden></div>
 <div id="notebox"></div>
 
 <div class="stage" id="stage"></div>
@@ -254,7 +260,7 @@ screenshot — controls stay outside it. Link to this exact spot: the
 URL hash updates as you step.</div>
 </div>
 <script>
-const HANDS=[{"no":1,"stakes":"DBBP \u00b7 $25 ante","posts":[],"dead":0,"board":["Ts","9h","5s","6d"],"board2":["Qc","6c","4s","4h"],"players":[{"name":"SB","pos":"SB","cards":null,"stack":1500,"net":null},{"name":"BB","pos":"BB","cards":null,"stack":390,"net":null},{"name":"HERO","pos":"UTG","cards":["As","Qs","8s","6h"],"stack":1500,"net":null},{"name":"HJ","pos":"HJ","cards":null,"stack":1500,"net":null},{"name":"CO","pos":"CO","cards":null,"stack":1500,"net":null},{"name":"BU","pos":"BU","cards":null,"stack":1500,"net":null}],"events":[[1,"check","SB",null],[1,"bet","BB",150],[1,"call","HERO",150],[1,"fold","HJ",null],[1,"fold","CO",null],[1,"call","BU",150],[1,"fold","SB",null],[2,"allin","BB",215],[2,"call","HERO",215],[2,"fold","BU",null]],"pot":null,"pot_first":150,"winners":{},"straddle":null,"dbl":null,"bomb":true,"rit":null,"eq":null,"src":"friend_dbbp_2026-12-06","src_no":null,"yt":null,"t":0},{"no":2,"stakes":"$2/$5","posts":[["HERO","SB",2],["BB","BB",5]],"dead":0,"board":["8d","Td","8h","Qs","Kc"],"board2":[],"players":[{"name":"HERO","pos":"SB","cards":["Ks","Th","Ts","3s"],"stack":500,"net":null},{"name":"BB","pos":"BB","cards":null,"stack":500,"net":null},{"name":"UTG","pos":"UTG","cards":null,"stack":500,"net":null},{"name":"MP","pos":"MP","cards":null,"stack":500,"net":null},{"name":"CO","pos":"CO","cards":null,"stack":500,"net":null},{"name":"BU","pos":"BU","cards":null,"stack":500,"net":null}],"events":[[0,"fold","UTG",null],[0,"call","MP",5],[0,"call","CO",5],[0,"fold","BU",null],[0,"call","HERO",3],[0,"check","BB",null],[1,"check","HERO",null],[1,"check","BB",null],[1,"check","MP",null],[1,"check","CO",null],[2,"bet","HERO",10],[2,"fold","BB",null],[2,"call","MP",10],[2,"fold","CO",null],[3,"bet","HERO",40],[3,"fold","MP",null]],"pot":null,"pot_first":null,"winners":{},"straddle":null,"dbl":null,"bomb":null,"rit":null,"eq":null,"src":"sb_tens_full_2026-12-06","src_no":null,"yt":null,"t":0},{"no":3,"stakes":"5-Card DBBP \u00b7 $25 ante","posts":[],"dead":0,"board":["Jc","8s","3s"],"board2":["9h","8h","4d"],"players":[{"name":"SB","pos":"SB","cards":null,"stack":null,"net":null},{"name":"BB","pos":"BB","cards":null,"stack":3500,"net":null},{"name":"UTG","pos":"UTG","cards":null,"stack":500,"net":null},{"name":"HJ","pos":"HJ","cards":null,"stack":null,"net":null},{"name":"HERO","pos":"CO","cards":["As","Ks","Td","4h","4c"],"stack":3500,"net":null},{"name":"BU","pos":"BU","cards":null,"stack":700,"net":null}],"events":[[1,"check","SB",null],[1,"bet","BB",150],[1,"call","UTG",150],[1,"fold","HJ",null],[1,"call","HERO",150],[1,"allin","BU",700],[1,"fold","SB",null],[1,"raise","BB",2550],[1,"call","UTG",350]],"pot":null,"pot_first":150,"winners":{},"straddle":null,"dbl":null,"bomb":true,"rit":null,"eq":null,"src":"plo5_akt44_dbbp_2026-12-06","src_no":null,"yt":null,"t":0}];
+const HANDS=[{"no":1,"stakes":"DBBP \u00b7 $25 ante","posts":[],"dead":0,"board":["Ts","9h","5s","6d"],"board2":["Qc","6c","4s","4h"],"players":[{"name":"SB","pos":"SB","cards":null,"stack":1500,"net":null},{"name":"BB","pos":"BB","cards":null,"stack":390,"net":null},{"name":"HERO","pos":"UTG","cards":["As","Qs","8s","6h"],"stack":1500,"net":null},{"name":"HJ","pos":"HJ","cards":null,"stack":1500,"net":null},{"name":"CO","pos":"CO","cards":null,"stack":1500,"net":null},{"name":"BU","pos":"BU","cards":null,"stack":1500,"net":null}],"events":[[1,"check","SB",null],[1,"bet","BB",150],[1,"call","HERO",150],[1,"fold","HJ",null],[1,"fold","CO",null],[1,"call","BU",150],[1,"fold","SB",null],[2,"allin","BB",215],[2,"call","HERO",215],[2,"fold","BU",null]],"pot":null,"pot_first":150,"winners":{},"straddle":null,"dbl":null,"bomb":true,"rit":null,"eq":null,"src":"friend_dbbp_2026-12-06","src_no":null,"yt":null,"t":0,"notes":"A friend's hand: not sure whether to call or raise the flop. Effective stacks 1500, BB short with just under 400."},{"no":2,"stakes":"$2/$5","posts":[["HERO","SB",2],["BB","BB",5]],"dead":0,"board":["8d","Td","8h","Qs","Kc"],"board2":[],"players":[{"name":"HERO","pos":"SB","cards":["Ks","Th","Ts","3s"],"stack":500,"net":null},{"name":"BB","pos":"BB","cards":null,"stack":500,"net":null},{"name":"UTG","pos":"UTG","cards":null,"stack":500,"net":null},{"name":"MP","pos":"MP","cards":null,"stack":500,"net":null},{"name":"CO","pos":"CO","cards":null,"stack":500,"net":null},{"name":"BU","pos":"BU","cards":null,"stack":500,"net":null}],"events":[[0,"fold","UTG",null],[0,"call","MP",5],[0,"call","CO",5],[0,"fold","BU",null],[0,"call","HERO",3],[0,"check","BB",null],[1,"check","HERO",null],[1,"check","BB",null],[1,"check","MP",null],[1,"check","CO",null],[2,"bet","HERO",10],[2,"fold","BB",null],[2,"call","MP",10],[2,"fold","CO",null],[3,"bet","HERO",40],[3,"fold","MP",null]],"pot":null,"pot_first":null,"winners":{},"straddle":null,"dbl":null,"bomb":null,"rit":null,"eq":null,"src":"sb_tens_full_2026-12-06","src_no":null,"yt":null,"t":0,"notes":"This spot comes up a lot where we're OOP with a strong hand, little interest and a small pot. I feel I miss a lot of value here. I could be convinced to play every street differently."},{"no":3,"stakes":"5-Card DBBP \u00b7 $25 ante","posts":[],"dead":0,"board":["Jc","8s","3s"],"board2":["9h","8h","4d"],"players":[{"name":"SB","pos":"SB","cards":null,"stack":null,"net":null},{"name":"BB","pos":"BB","cards":null,"stack":3500,"net":null},{"name":"UTG","pos":"UTG","cards":null,"stack":500,"net":null},{"name":"HJ","pos":"HJ","cards":null,"stack":null,"net":null},{"name":"HERO","pos":"CO","cards":["As","Ks","Td","4h","4c"],"stack":3500,"net":null},{"name":"BU","pos":"BU","cards":null,"stack":700,"net":null}],"events":[[1,"check","SB",null],[1,"bet","BB",150],[1,"call","UTG",150],[1,"fold","HJ",null],[1,"call","HERO",150],[1,"allin","BU",700],[1,"fold","SB",null],[1,"raise","BB",2550],[1,"call","UTG",350]],"pot":null,"pot_first":150,"winners":{},"straddle":null,"dbl":null,"bomb":true,"rit":null,"eq":null,"src":"plo5_akt44_dbbp_2026-12-06","src_no":null,"yt":null,"t":0,"notes":"Not my hand, but a tough spot. Hero flops the NFD on board 1 and bottom set on board 2. Drawing to the nuts for half the pot, but on 984 we're so often dead to 99 or the nightmare 88. The $500 player probably has non-nutted stuff (else they'd jam the flop themselves), but the BB led pot and then got the rest in once the action was open."}];
 const TITLES={"friend_dbbp_2026-12-06": "Friend's DBBP Hand", "sb_tens_full_2026-12-06": "SB Tens Full, Limped Pot", "plo5_akt44_dbbp_2026-12-06": "PLO5 DBBP: AKT44 Facing a Re-pot"};
 const STATS={};
 const SUIT={s:"♠",h:"♥",d:"♦",c:"♣"};
@@ -580,6 +586,9 @@ function render(){
   document.getElementById("sub").innerHTML=
     [title, H.src_no!=null?`hand ${H.src_no} of the video`:"",
      H.pot?`pot ${fmt(H.pot)}`:""].filter(Boolean).join(" · ")+ytl;
+  // notes that came with the hand (a pasted write-up's commentary)
+  const hn=document.getElementById("hnotes");
+  if(hn){hn.hidden=!H.notes;hn.textContent=H.notes||"";}
   const nb=document.getElementById("notebox");
   if(nb)nb.innerHTML=((NOTES[H.no])||[]).map(n=>
     `<div class="handnote"><b>${n.who}</b>`+
@@ -735,6 +744,8 @@ function editHTML(){
         `placeholder="cards or range" spellcheck="false" title="${dup?"a card here is also on the board or in another hand":
         "exact cards (As Ks Td 4h) or a PPT / Odds Oracle range (AK66$ds); blank = unknown"}"></label>`;}).join(" ")+
     `</div>`+
+    `<div class="estk" style="align-items:flex-start"><span style="color:var(--ink-3);font-size:11.5px;padding-top:4px">notes</span>`+
+    `<textarea class="enotes" data-f="notes" rows="2" placeholder="notes shown above the table">${(H.notes||"").replace(/&/g,"&amp;").replace(/</g,"&lt;")}</textarea></div>`+
     `<table>${rows}</table>`+
     `<div class="enote">Stacks are what each player starts the hand with (blank = unknown). Hands take exact cards (As Ks Td 4h) or a PPT range (AK66$ds), which goes to the ⚖ calculator. Amounts: a call is what it adds (leave it blank to call the price); `+
     `a bet, raise or all-in is the street total it makes. Rows run in action order — `+
@@ -765,6 +776,7 @@ document.getElementById("editp").addEventListener("change",ev=>{
   H=editCopy(H.no);
   if(f==="stack"){H.players[+t.dataset.p].stack=t.value===""?null:Math.max(0,+t.value);
     reStep();sync();return;}
+  if(f==="notes"){H.notes=t.value.trim()||null;sync();return;}
   if(f==="hand"){const p=H.players[+t.dataset.p],v=t.value.trim(),c=normCards(v);
     if(!v){p.cards=null;p.range=null;}
     else if(c){p.cards=c;p.range=null;}
@@ -1033,6 +1045,19 @@ function parse(raw){
     if(isPPT(rest)){decl.push({hero:isHero,pos:m[1]||m[2],range:rest.trim()});return false;}
     return true;});
   let text=norm(kept.join("\n"));
+  // commentary: sentences with no seat, no cards, not opening with a street,
+  // and not a short setup line ("6 players ante 25") -- shown as notes
+  const noteLines=[];
+  for(const l of raw.split(/\n/)){
+    for(const sent of l.split(/(?<=[.!?])\s+/)){
+      const t=sent.trim(),n=norm(t);if(!t||/^#/.test(t))continue;
+      if(new RegExp("\\b("+POSRE+")\\b","i").test(n))continue;
+      if(cardsIn(n).length>=2||/^\s*(pre-?flop|flop|turn|river)\b/i.test(n))continue;
+      // real words, not setup vocabulary ("6 players · stacks 500" has none)
+      const prose=(t.match(/[A-Za-z']{3,}/g)||[]).filter(w=>!/^(players?|handed|ante|stacks?|effective|blinds?|straddled?|each|with|and|the|all|live|dbbp|plo\d?|card|double|board|bomb|pot|max|deep|short|was|are|is)$/i.test(w)).length;
+      if(prose<3)continue;
+      noteLines.push(t);}}
+  const handNotes=noteLines.join(" ").trim()||null;
   // a hero hand written inline as a range: "Hero 3B ($20 straddle) AK66$ds call"
   let inlineRange=null;
   if(!decl.some(d=>d.hero))for(const l of text.split("\n")){
@@ -1338,7 +1363,7 @@ function parse(raw){
   return {hand:{stakes:bomb?`DBBP · ${fmt(ante)} ante`:`${fmt(sb)}/${fmt(bb)}`+(x3lbl==="3B"?`/${fmt(x3)}`:""),
     posts,dead:0,board,board2,players,
     events:ev.map(e=>[e[0],e[1],name(e[2]),e[3]]),pot:null,pot_first:bomb?ante*nP:null,
-    winners:{},straddle:x3lbl==="ST"?x3:null,dbl:null,bomb,rit:null,eq:null,src_no:null,yt:null,t:0,ncards},
+    winners:{},straddle:x3lbl==="ST"?x3:null,dbl:null,bomb,rit:null,eq:null,src_no:null,yt:null,t:0,ncards,notes:handNotes},
     warn,notes};
 }
 
