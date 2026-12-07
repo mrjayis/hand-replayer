@@ -173,6 +173,7 @@ button.on{border-color:var(--accent);color:var(--accent)}
 .editp td.hint2 .bad{color:var(--red)}
 .editp button{padding:2px 8px;font-size:12.5px}
 .editp .estk{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;margin:0 0 8px;font-size:13px}
+.editp input.ehand{width:120px;font-family:ui-monospace,Menlo,monospace}
 .editp .enote{color:var(--ink-3);font-size:11.5px;margin-top:6px}
 /* phones: portrait table (vertical oval), compact plates, touch-size
    controls; tap left/right half of the stage to step */
@@ -686,11 +687,30 @@ function editHTML(){
     H.players.map((p,i)=>`<label style="white-space:nowrap">${p.name} `+
       `<input type="number" min="0" step="5" data-p="${i}" data-f="stack" value="${p.stack??""}" placeholder="?"></label>`).join(" ")+
     `</div>`+
+    `<div class="estk"><span style="color:var(--ink-3);font-size:11.5px">hands</span> `+
+    H.players.map((p,i)=>{
+      const v=p.cards&&p.cards.length?p.cards.join(" "):(p.range||"");
+      const dup=(p.cards||[]).some(c=>usedCount(H)[c]>1);
+      return `<label style="white-space:nowrap">${p.name} `+
+        `<input type="text" class="ehand${dup?" bad":""}" data-p="${i}" data-f="hand" value="${v.replace(/"/g,"&quot;")}" `+
+        `placeholder="cards or range" spellcheck="false" title="${dup?"a card here is also on the board or in another hand":
+        "exact cards (As Ks Td 4h) or a PPT / Odds Oracle range (AK66$ds); blank = unknown"}"></label>`;}).join(" ")+
+    `</div>`+
     `<table>${rows}</table>`+
-    `<div class="enote">Stacks are what each player starts the hand with (blank = unknown). Amounts: a call is what it adds (leave it blank to call the price); `+
+    `<div class="enote">Stacks are what each player starts the hand with (blank = unknown). Hands take exact cards (As Ks Td 4h) or a PPT range (AK66$ds), which goes to the ⚖ calculator. Amounts: a call is what it adds (leave it blank to call the price); `+
     `a bet, raise or all-in is the street total it makes. Rows run in action order — `+
     `＋ inserts after a row. Blinds and straddles stay as posted. Edits stay in this page `+
     `until you reload or reset; the result isn't recomputed.</div>`;
+}
+/* how many times each card is dealt in this hand: boards + known hands */
+function usedCount(h){const n={};
+  [...h.board,...(h.board2||[]),...h.players.flatMap(p=>p.cards||[])].forEach(c=>n[c]=(n[c]||0)+1);return n;}
+/* "As Ks Td 4h", "AsKsTd4h", "A♠K♠10♦4♥" -> ["As","Ks","Td","4h"]; null if not exact cards */
+function normCards(v){
+  const t=v.replace(/♠/g,"s").replace(/♥|♡/g,"h").replace(/♦|♢/g,"d").replace(/♣|♧/g,"c")
+    .replace(/10/g,"T").replace(/[\s,]+/g,"");
+  if(!/^(?:[2-9TJQKAtjqka][shdcSHDC]){2,6}$/.test(t))return null;
+  return t.match(/../g).map(c=>c[0].toUpperCase()+c[1].toLowerCase());
 }
 function renderEdit(){
   const ep=document.getElementById("editp");
@@ -705,6 +725,12 @@ document.getElementById("editp").addEventListener("change",ev=>{
   if(!f)return;
   H=editCopy(H.no);
   if(f==="stack"){H.players[+t.dataset.p].stack=t.value===""?null:Math.max(0,+t.value);
+    reStep();sync();return;}
+  if(f==="hand"){const p=H.players[+t.dataset.p],v=t.value.trim(),c=normCards(v);
+    if(!v){p.cards=null;p.range=null;}
+    else if(c){p.cards=c;p.range=null;}
+    else{p.cards=null;p.range=v;}
+    if(c&&c.length!==4)H.ncards=c.length;
     reStep();sync();return;}
   const e=H.events[k];
   if(f==="st")e[0]=+t.value;
