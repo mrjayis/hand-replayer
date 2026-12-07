@@ -1028,6 +1028,8 @@ const RK="23456789TJQKA",SU="shdc";
 
 function parse(raw){
   const warn=[],notes=[];
+  const noteLines=[];
+  raw=raw.split(/\n/).filter(l=>{const m=l.match(/^\s*notes?\s*:\s*(.*)$/i);if(m){if(m[1].trim())noteLines.push(m[1].trim());return false;}return true;}).join("\n");
   const lines=raw.split(/\n|\.\s+/);   // sentences count as lines
   lines.forEach(l=>{const m=l.match(/^\s*#\s*(?:assumed:?)?\s*(.*)/i);if(m&&m[1])notes.push(m[1]);});
   // seat declarations on their own line: exact cards or a PPT / Odds
@@ -1047,7 +1049,6 @@ function parse(raw){
   let text=norm(kept.join("\n"));
   // commentary: sentences with no seat, no cards, not opening with a street,
   // and not a short setup line ("6 players ante 25") -- shown as notes
-  const noteLines=[];
   for(const l of raw.split(/\n/)){
     for(const sent of l.split(/(?<=[.!?])\s+/)){
       const t=sent.trim(),n=norm(t);if(!t||/^#/.test(t))continue;
@@ -1377,6 +1378,7 @@ Preflop: <action>, <action>, ...
 Flop <cards>[ / <second board's cards>]: <action>, ...
 Turn <card>[ / <card>]: <action>, ...
 River <card>[ / <card>]: <action>, ...
+Notes: <the writer's own commentary, questions and reads, kept in their words; leave the line out if there are none>
 # assumed: <anything you had to guess, one short line>
 
 Rules:
