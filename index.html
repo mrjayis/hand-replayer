@@ -903,22 +903,30 @@ const POS={3:["BU","SB","BB"],4:["CO","BU","SB","BB"],5:["HJ","CO","BU","SB","BB
   9:["UTG","UTG1","UTG2","MP","HJ","CO","BU","SB","BB"],
   10:["UTG","UTG1","UTG2","MP","LJ","HJ","CO","BU","SB","BB"]};
 const ALIAS={BTN:"BU",BUTTON:"BU",DEALER:"BU","SMALL BLIND":"SB","BIG BLIND":"BB",
-  CUTOFF:"CO",HIJACK:"HJ",LOJACK:"LJ",EP:"UTG","UTG+1":"UTG1","UTG+2":"UTG2"};
-// a position, but never the "bb" unit in "1.4 bb" / "2 bb"
+  CUTOFF:"CO",HIJACK:"HJ",LOJACK:"LJ",EP:"UTG","UTG+1":"UTG1","UTG+2":"UTG2",
+  "3B":"X3","THIRD BLIND":"X3",STR:"X3",STRADDLE:"X3",STRADDLER:"X3",ST:"X3"};
+// a position, but never the "bb" unit in "1.4 bb" / "2 bb", and never
+// "3b" as a 3-bet ("3b to 300")
 const POSRE="(?<![\\d.]\\s?)(?:UTG\\s*\\+\\s*[12]|UTG[12]|UTG|MP|LJ|HJ|CO|BU|BTN|BUTTON|DEALER|SB|BB|"+
-  "SMALL BLIND|BIG BLIND|CUTOFF|HIJACK|LOJACK|EP|HERO)";
+  "SMALL BLIND|BIG BLIND|THIRD BLIND|CUTOFF|HIJACK|LOJACK|EP|STRADDLER|STRADDLE|STR|ST|"+
+  "3B(?!\\s*(?:to\\s*)?\\$?\\d)|HERO)";
+const ACTOR=new RegExp("\\b("+POSRE+")\\b","gi"),ACTOR1=new RegExp("\\b("+POSRE+")\\b","i");
 const CARD=/([2-9TJQKA])([shdc])/g;
-const VERB=new RegExp("\\b(folds?|folded|mucks?|checks?|checked|calls?|called|completes?|"+
+const VALT="folds?|folded|mucks?|checks?|checked|calls?|called|completes?|"+
   "completed|limps?|limped|flats?|flatted|bets?|leads?|led|donks?|stabs?|c-?bets?|raises?|"+
-  "raised|re-?raises?|[345]-?bets?|pots?|potted|shoves?|shoved|jams?|jammed|"+
-  "(?:goes |is )?all[- ]?in)\\b","i");
+  "raised|re-?raises?|[345]-?bets?|[345]-?b(?=\\s*(?:to\\s*)?\\$?\\d)|pots?|potted|shoves?|shoved|jams?|jammed|"+
+  "(?:goes |is )?all[- ]?in|r|b|c|f|x";
+const VERB=new RegExp("\\b("+VALT+")\\b","i");
+const VERBTOK=new RegExp("^(?:"+VALT+")(?=$|\\$?\\d)","i");
+const ACTORTOK=new RegExp("^(?:"+POSRE+")$","i");
+const THRU=/^(?:x|checks?|checked)\s*(?:thru|through|around|down)\b|^checked around\b/i;
 function verbKind(v){v=v.toLowerCase();
-  if(/^(fold|muck)/.test(v))return "fold";
-  if(/^check/.test(v))return "check";
-  if(/^(call|complet|limp|flat)/.test(v))return "call";
+  if(/^(fold|muck|f$)/.test(v))return "fold";
+  if(/^(check|x$)/.test(v))return "check";
+  if(/^(call|complet|limp|flat|c$)/.test(v))return "call";
   if(/^pot/.test(v))return "pot";
   if(/(shove|jam|all)/.test(v))return "allin";
-  if(/^(raise|re-?raise|[345]-?bet)/.test(v))return "raise";
+  if(/^(raise|re-?raise|[345]-?b|r$)/.test(v))return "raise";
   return "bet";}
 function norm(t){
   return t.replace(/♠/g,"s").replace(/♥|♡/g,"h").replace(/♦|♢/g,"d")
@@ -939,6 +947,7 @@ function isPPT(s){
   return /[AKQJTRON*$%\[]/.test(t)||/[2-9][shdcwxyz2-9AKQJT]/.test(t);
 }
 function cardsIn(s){return [...s.matchAll(CARD)].map(m=>m[1]+m[2]);}
+const RK="23456789TJQKA",SU="shdc";
 
 function parse(raw){
   const warn=[],notes=[];
@@ -958,65 +967,97 @@ function parse(raw){
     if(/^(?:[2-9TJQKA][shdc]){2,6}$/.test(exact)){decl.push({hero:isHero,pos:m[1]||m[2],cards:cardsIn(exact)});return false;}
     if(isPPT(rest)){decl.push({hero:isHero,pos:m[1]||m[2],range:rest.trim()});return false;}
     return true;});
-  const text=norm(kept.join("\n"));
+  let text=norm(kept.join("\n"));
+  // a hero hand written inline as a range: "Hero 3B ($20 straddle) AK66$ds call"
+  let inlineRange=null;
+  if(!decl.some(d=>d.hero))for(const l of text.split("\n")){
+    if(!/\bhero\b/i.test(l))continue;
+    for(const tk of l.split(/[\s()"',]+/)){
+      if(!tk||/^(?:[2-9TJQKA][shdc]){2,6}$/.test(tk))continue;
+      const bare=tk.replace(/\$[A-Za-z0-9]+/g,"");
+      const rk=(bare.match(/[AKQJT2-9]/g)||[]).length;
+      if(rk>=4&&rk<=6&&!/^\d+$/.test(bare)&&isPPT(tk)){inlineRange=tk;break;}}
+    if(inlineRange){text=text.replace(inlineRange," ".repeat(inlineRange.length));break;}}
+  // hero's exact cards written inline ("Hero is utg with As Qs 8s 6h"): kept
+  // out of the action text, same length so nothing else moves
+  let hcInline=null;
+  if(!decl.some(d=>d.hero)&&!inlineRange){
+    const hc=text.match(/hero\b[^\n.;]*?((?:[2-9TJQKA][shdc][ \t,]*){2,6})/i);
+    if(hc){hcInline=cardsIn(hc[1]);text=text.replace(hc[1]," ".repeat(hc[1].length));}}
   const kw=[...text.matchAll(/\b(pre-?flop|flop|turn|river)\b/gi)];
   const header=kw.length?text.slice(0,kw[0].index):text;
+  const firstPost=kw.find(m=>!/pre/i.test(m[1]));
+  const preZone=firstPost?text.slice(0,firstPost.index):text;
   const bomb=/\b(dbbp|bomb|double[- ]?board)/i.test(text);
   const anteM=text.match(/ante\s*(?:of\s*)?\$?(\d+(?:\.\d+)?)|\$?(\d+(?:\.\d+)?)\s*ante/i);
   const ante=anteM?+(anteM[1]||anteM[2]):0;
-  let sb=5,bb=10;
-  const stk=header.match(/\$?(\d+(?:\.\d+)?)\s*\/\s*\$?(\d+(?:\.\d+)?)(?!\s*pot)/);
-  if(stk){sb=+stk[1];bb=+stk[2];}
+  let sb=5,bb=10,x3=0,x3lbl=null;
+  const stk=preZone.match(/\$?(\d+(?:\.\d+)?)\s*\/\s*\$?(\d+(?:\.\d+)?)(?:\s*\/\s*\$?(\d+(?:\.\d+)?))?(?!\s*(?:of\s*)?(?:the\s*)?pot)/);
+  if(stk){sb=+stk[1];bb=+stk[2];if(stk[3]){x3=+stk[3];x3lbl="3B";}}
   else if(!bomb)warn.push("no stakes given: using $5/$10 (amounts in bb are scaled to it)");
+  if(!x3&&!bomb&&/\bstraddle/i.test(preZone)&&!/\bno straddle/i.test(preZone)){
+    const sm=preZone.match(/\$?(\d+(?:\.\d+)?)\s*(?:bb\s*)?straddle|straddle[sd]?\s*(?:for|to|of)?\s*\$?(\d+(?:\.\d+)?)/i);
+    x3=sm?+(sm[1]||sm[2]):2*bb;x3lbl="ST";
+    if(!sm)warn.push(`straddle amount not given: ${fmt(x3)}`);}
   if(bomb&&!ante)warn.push("bomb pot with no ante given: the pot starts empty");
   const unit=bomb?(ante||1):bb;
-  const amt=s=>{const m=s.match(/\$?(\d+(?:\.\d+)?)\s*(k|bb)?\b/i);if(!m)return null;
-    let v=+m[1];if(m[2]&&m[2].toLowerCase()==="k")v*=1000;
-    if(m[2]&&m[2].toLowerCase()==="bb")v*=unit;return Math.round(v*100)/100;};
+  const amt=s=>{const m=s.match(/\$?(\d+(?:\.\d+)?)\s*(k|bb|x)?\b/i);if(!m)return null;
+    let v=+m[1];const u=(m[2]||"").toLowerCase();if(u==="k")v*=1000;
+    if(u==="bb")v*=unit;return {v:Math.round(v*100)/100,mult:u==="x"};};
   // how many seats
-  let n=0;const nm=text.match(/(\d+)\s*(?:players|handed|-?\s*max|way\b|people|seats)/i);
+  let n=0;const nm=text.match(/(\d+)\s*(?:players|handed|-?\s*max|people|seats)\b/i);
   if(nm)n=+nm[1];
-  const mentioned=new Set([...text.matchAll(new RegExp("\\b("+POSRE+")\\b","gi"))]
-    .map(m=>m[1].toUpperCase().replace(/\s+/g," ").replace(/UTG ?\+ ?/,"UTG+"))
-    .map(p=>ALIAS[p]||p).filter(p=>p!=="HERO"));
-  const fits=k=>[...mentioned].every(p=>resolve(p,k));
+  const tokOf=t=>{t=t.toUpperCase().replace(/\s+/g," ").replace(/UTG ?\+ ?/,"UTG+");return ALIAS[t]||t;};
+  const rawSeats=[...text.matchAll(ACTOR)].map(m=>m[1].toUpperCase().replace(/\s+/g," "));
+  const mentioned=new Set(rawSeats.map(tokOf).filter(p=>p!=="HERO"&&p!=="X3"));
+  if(!x3&&[...text.matchAll(ACTOR)].some(m=>tokOf(m[1])==="X3")){x3=2*bb;x3lbl="ST";
+    warn.push(`a straddle seat is named but no amount given: ${fmt(x3)}`);}
   function resolve(p,k){const L=POS[k];if(!L)return null;p=ALIAS[p]||p;
+    if(p==="X3")return x3?"X3":null;
     if(L.includes(p))return p;
     if((p==="HJ"||p==="LJ")&&L.includes("MP"))return "MP";
     if(p==="MP"&&L.includes("HJ"))return "HJ";
     if(p==="UTG"&&!L.includes("UTG"))return L[0];
     return null;}
-  if(!n||!POS[n]){
+  const fits=k=>[...mentioned].every(p=>resolve(p,k));
+  let k=n?n-(x3?1:0):0;
+  if(!k||!POS[k]){
     if(n)warn.push(`${n} players isn't supported: using the nearest table size`);
-    n=[6,7,8,9,10,5,4,3].find(fits)||6;
-    if(!nm)warn.push(`table size not given: ${n} players`);}
-  const PRE=POS[n];                                  // preflop order
-  const SEAT=["SB","BB",...PRE.filter(p=>p!=="SB"&&p!=="BB")]; // clockwise from SB
-  const POST=SEAT;                                   // postflop order
-  const posOf=tok=>{const t=tok.toUpperCase().replace(/\s+/g," ").replace(/UTG ?\+ ?/,"UTG+");
-    return t==="HERO"?"HERO":resolve(t,n);};
+    k=[6,7,8,9,10,5,4,3].find(fits)||6;
+    if(!nm)warn.push(`table size not given: ${k+(x3?1:0)} players (the fewest that fit the seats named)`);}
+  const BASE=POS[k],NB=BASE.filter(p=>p!=="SB"&&p!=="BB");
+  const PRE=[...NB,"SB","BB",...(x3?["X3"]:[])];            // preflop order
+  const SEAT=["SB","BB",...(x3?["X3"]:[]),...NB];            // clockwise from SB = postflop order
+  const POST=SEAT;
+  const nP=PRE.length;
+  const posOf=tok=>{const t=tokOf(tok);return t==="HERO"?"HERO":resolve(t,k);};
+  // display names: the user's own words where they used them (LJ, BTN)
+  const userLabel={};
+  for(const raw of rawSeats)if(["LJ","HJ","MP","BTN"].includes(raw)){const key=resolve(tokOf(raw),k);
+    if(key&&!userLabel[key])userLabel[key]=raw;}
+  const disp=p=>p==="X3"?x3lbl:(userLabel[p]||p);
   // hero
   let heroPos=null,heroCards=null,heroRange=null;const ranges={},declCards={};
   for(const d of decl){const p=d.pos?posOf(d.pos):null;
     if(d.hero){if(p&&p!=="HERO")heroPos=p;if(d.cards)heroCards=d.cards;else heroRange=d.range;}
     else if(p&&p!=="HERO"){if(d.cards)declCards[p]=d.cards;else ranges[p]=d.range;}}
-  const hc=heroCards||heroRange?null:text.match(/hero\b[^\n.;]*?((?:[2-9TJQKA][shdc][\s,]*){2,6})/i);
-  if(hc)heroCards=cardsIn(hc[1]);
+  if(inlineRange&&!heroRange)heroRange=inlineRange;
+  if(hcInline&&!heroCards)heroCards=hcInline;
   const hp=text.match(new RegExp("hero\\b[^\\n.;,]{0,25}?\\b("+POSRE+")\\b|\\b("+POSRE+
     ")\\b\\s*\\(?hero","i"));
   if(hp&&!heroPos){const p=posOf(hp[1]||hp[2]);if(p&&p!=="HERO")heroPos=p;}
   // stacks
   const deflt=bomb?Math.max(1000,(ante||10)*60):100*bb;
-  const stack={};PRE.forEach(p=>stack[p]=null);
+  const stack={};
   const sm=header.match(/(?:stacks?|effective(?:\s+stacks?)?|everyone|all)\b[^\d\n]{0,25}?\$?(\d+(?:\.\d+)?)\s*(k|bb)?/i);
-  let base=sm?amt(sm[1]+(sm[2]||"")):null;
+  let base=sm?amt(sm[1]+(sm[2]||"")).v:null;
   if(base==null){base=deflt;warn.push(`no stacks given: ${fmt(base)} each`);}
   PRE.forEach(p=>stack[p]=base);
   header.split(/[.;\n]/).forEach(cl=>{
     if(!/stack|short|deep|effective|has|with \$?\d|\d+\s*bb/i.test(cl))return;
     for(const m of cl.matchAll(new RegExp("\\b("+POSRE+")\\b[a-z\\s']{0,40}?\\$?(\\d{2,}(?:\\.\\d+)?)\\s*(k|bb)?\\b","gi"))){
       let p=posOf(m[1]);if(p==="HERO")p=heroPos;
-      if(p&&!/^\s*(?:players|ante)/i.test(cl.slice(m.index+m[0].length)))stack[p]=amt(m[2]+(m[3]||""));}
+      if(p&&!/^\s*(?:players|ante)/i.test(cl.slice(m.index+m[0].length)))stack[p]=amt(m[2]+(m[3]||"")).v;}
   });
   // stacks are read before the ante: a bomb pot's antes are already in the pot
   if(bomb)PRE.forEach(p=>{if(stack[p]!=null)stack[p]=Math.round((stack[p]-ante)*100)/100;});
@@ -1028,28 +1069,33 @@ function parse(raw){
   // betting state
   const live=new Set(PRE),allin=new Set(),put={},bets={};
   PRE.forEach(p=>put[p]=0);
-  let pot=bomb?ante*n:0;
+  let pot=bomb?ante*nP:0;
   const ev=[],board=[],board2=[];
   const left=p=>stack[p]-put[p]-(bets[p]||0);
-  let order,needs,ptr,street=0,heroAssigned=!!heroPos;
+  let order=[],needs=new Set(),ptr=0,street=-1;
+  const maxBet=()=>Math.max(0,...Object.values(bets));
+  const potNow=()=>pot+Object.values(bets).reduce((a,b)=>a+b,0);
+  function nextActor(){for(let j=0;j<order.length;j++){const p=order[(ptr+j)%order.length];
+    if(needs.has(p)&&live.has(p))return p;}return null;}
   function startStreet(st){
+    // anyone who still owed an action on the street just ended: skipped
+    // seats fold to a bet (a missing check changes nothing)
+    if(street>=0)for(let g=0;g<order.length;g++){const q=nextActor();if(!q)break;
+      if(maxBet()>(bets[q]||0))act(q,"fold");else{needs.delete(q);}}
     for(const p in bets){put[p]+=bets[p];pot+=bets[p];}
     for(const p in bets)delete bets[p];
     street=st;order=(st===0?PRE:POST).filter(p=>live.has(p));
     needs=new Set(order.filter(p=>!allin.has(p)));ptr=0;
-    if(st===0&&!bomb){bets.SB=Math.min(sb,stack.SB);bets.BB=Math.min(bb,stack.BB);}
+    if(st===0&&!bomb){bets.SB=Math.min(sb,stack.SB);bets.BB=Math.min(bb,stack.BB);
+      if(x3)bets.X3=Math.min(x3,stack.X3);}
   }
-  const maxBet=()=>Math.max(0,...Object.values(bets));
-  const potNow=()=>pot+Object.values(bets).reduce((a,b)=>a+b,0);
-  function nextActor(){for(let k=0;k<order.length;k++){const p=order[(ptr+k)%order.length];
-    if(needs.has(p)&&live.has(p))return p;}return null;}
-  function act(p,kind,a,frac){
+  function act(p,kind,a,frac,mult){
     const mine=bets[p]||0,mb=maxBet(),toCall=Math.max(0,mb-mine);
     let e;
     if(kind==="pot"){kind=mb>0?"raise":"bet";frac=frac||1;a=a??null;}
     if(kind==="fold"){live.delete(p);e=[street,"fold",p,null];}
     else if(kind==="check"){e=[street,toCall>0?"fold":"check",p,null];
-      if(toCall>0){live.delete(p);warn.push(`${STREETS[street]}: ${p} checked facing a bet — read as a fold`);}}
+      if(toCall>0){live.delete(p);warn.push(`${STREETS[street]}: ${disp(p)} checked facing a bet — read as a fold`);}}
     else if(kind==="call"){
       if(toCall<=0)e=[street,"check",p,null];
       else{const add=Math.min(toCall,left(p));bets[p]=mine+add;if(left(p)<=0)allin.add(p);
@@ -1058,6 +1104,7 @@ function parse(raw){
       if(kind==="bet"&&mb>0)kind="raise";
       const cap=mine+left(p);let to;
       if(kind==="allin")to=cap;
+      else if(a!=null&&mult)to=a*Math.max(mb,bb);           // "3x"
       else if(a!=null&&!frac)to=a;
       else{const f=frac||1;to=kind==="bet"?f*potNow():mb+f*(potNow()+toCall);}
       to=Math.round(Math.min(to,cap)*100)/100;
@@ -1068,83 +1115,165 @@ function parse(raw){
       needs=new Set(order.filter(q=>live.has(q)&&!allin.has(q)&&q!==p));}
     needs.delete(p);ptr=order.indexOf(p)+1;ev.push(e);
   }
-  function skipTo(p){
+  // seats between the next to act and p: they fold (or check) unless the
+  // text names them later on this street, written out of order
+  function skipTo(p,later){
     if(!needs.has(p))return;
-    for(let g=0;g<order.length;g++){const q=nextActor();if(!q||q===p)return;
-      act(q,maxBet()>(bets[q]||0)?"fold":"check");}
+    const between=[];
+    for(let j=0;j<order.length;j++){const q=order[(ptr+j)%order.length];
+      if(q===p)break;if(needs.has(q)&&live.has(q))between.push(q);}
+    for(const q of between){
+      if(later&&later.has(q))continue;
+      const owes=maxBet()>(bets[q]||0);
+      // a hero the text skips before any raise is still in later: a limp
+      if(owes&&q===heroPos&&street===0&&maxBet()<=Math.max(bb,x3)){
+        warn.push(`hero's first action isn't given: read as a limp`);act(q,"call");continue;}
+      act(q,owes?"fold":"check");}
+  }
+  // the board for a street: exact cards, or ranks only ("522r", "5226")
+  // with the suits filled in; a repeated full board adds only what's new
+  let suitNote=false;
+  const usedCards=()=>new Set([...board,...board2,...(heroCards||[]),...Object.values(shown).flat()]);
+  function pickSuits(ranks,onto,style){
+    const used=usedCards(),out=[];
+    const cnt=s=>onto.concat(out).filter(c=>c[1]===s).length;
+    ranks.forEach((r,i)=>{
+      let order=[...SU];
+      if(style==="m")order.sort((a,b)=>cnt(b)-cnt(a));          // monotone: stick to one suit
+      else if(style==="tt"&&i===1&&out[0])order=[out[0][1],...SU.split("").filter(s=>s!==out[0][1])];
+      else order.sort((a,b)=>cnt(a)-cnt(b));                       // rainbow / no flush
+      const s=order.find(s=>!used.has(r+s)&&!out.includes(r+s));
+      out.push(r+s);});
+    return out;
+  }
+  function rankDiff(have,ranks){const h=have.map(c=>c[0]);const o=[];
+    for(const r of ranks){const i=h.indexOf(r);if(i>=0)h.splice(i,1);else o.push(r);}return o;}
+  function readBoard(st,body){
+    const need=st===1?3:1,full=[0,3,4,5][st];
+    const toks=[...body.matchAll(/[^\s,:;()]+/g)];
+    let exact=[],second=[],slash=false,rankTok=null,endE=0,endR=0,claim=null;
+    for(let j=0;j<toks.length;j++){
+      const t=toks[j][0],at=toks[j].index,nextT=(toks[j+1]||[""])[0];
+      if(ACTORTOK.test(t)||VERBTOK.test(t))break;
+      if(t==="/"||/^and$/i.test(t)){if(exact.length)slash=true;continue;}
+      const cs=cardsIn(t);
+      if(cs.length&&cs.join("")===t.replace(/\//g,"")){(slash?second:exact).push(...cs);endE=at+t.length;continue;}
+      const rm=t.match(/^([2-9TJQKA]{1,5})(r|rb|rainbow|tt|ss|fd|2t|m|mono)?$/i);
+      if(rm&&!rankTok&&(rm[1].length===full||rm[1].length===need)&&!/^(ways?|players|handed|people)$/i.test(nextT)){
+        rankTok={r:rm[1].toUpperCase().split(""),style:(rm[2]||"").toLowerCase()};endR=at+t.length;continue;}
+      const cm=t.match(/^\$(\d+(?:\.\d+)?)(k)?$/i);if(cm&&claim==null&&!exact.length&&!rankTok){claim=+cm[1]*(cm[2]?1000:1);continue;}
+    }
+    const end=exact.length?endE:rankTok?endR:0;
+    if(exact.length){
+      if(bomb&&!second.length&&exact.length>=2*need){second=exact.slice(exact.length/2);exact=exact.slice(0,exact.length/2);}
+      const add=(B,cs)=>{const nw=cs.filter(c=>!B.includes(c));B.push(...nw.slice(0,need));};
+      add(board,exact);if(second.length)add(board2,second);
+    }else if(rankTok){
+      let rs=rankTok.r;
+      if(rs.length===full&&st>1)rs=rankDiff(board,rs);
+      rs=rs.slice(0,need);
+      const style=rankTok.style.startsWith("r")?"r":/^(tt|ss|fd|2t)$/.test(rankTok.style)?"tt":/^m/.test(rankTok.style)?"m":"r";
+      board.push(...pickSuits(rs,board,style));suitNote=true;
+    }
+    return {end,claim};
   }
   // segments: [street, text]
   const segs=[];
   if(header.trim())segs.push([0,header,true]);
-  kw.forEach((m,i)=>{const k=m[1].toLowerCase().replace("-","");
-    segs.push([k==="preflop"?0:k==="flop"?1:k==="turn"?2:3,
+  kw.forEach((m,i)=>{const kk=m[1].toLowerCase().replace("-","");
+    segs.push([kk==="preflop"?0:kk==="flop"?1:kk==="turn"?2:3,
       text.slice(m.index+m[0].length,i+1<kw.length?kw[i+1].index:text.length),false]);});
-  let cur=-1,acted=0;
+  let cur=-1,acted=0,queue=[];
+  const flushQueue=()=>{if(queue.length){warn.push(`${STREETS[street]}: no action given for ${queue.map(disp).join(", ")} — the hand stops there`);queue=[];stopped=true;}};
+  let stopped=false;
+  function doAct(p,kind,a,frac,mult,cl){
+    if(p==null)p=nextActor();
+    if(!p){warn.push(`couldn't tell who "${cl}" was`);return false;}
+    if(!live.has(p)){warn.push(`"${cl}": ${disp(p)} had already folded`);return false;}
+    act(p,kind,a,frac,mult);acted++;return true;
+  }
+  const actorOf=tok=>{let p=posOf(tok);
+    if(p==="HERO"){if(!heroPos){heroPos=nextActor();
+      if(heroPos)warn.push(`hero's seat not given: read as ${disp(heroPos)} from the action order`);}
+      p=heroPos;}
+    return p;};
   for(const [st,body,isHeader] of segs){
+    if(stopped)break;
     if(bomb&&st===0)continue;
     if(st!==cur){
       if(st<cur){warn.push(`${STREETS[st]} appears after ${STREETS[cur]}: ignored`);continue;}
+      flushQueue();if(stopped)break;
       for(let s=cur+1;s<=st;s++)startStreet(s);cur=st;}
     let rest=body;
     if(st>0&&!isHeader){
-      const v=body.search(VERB),pre=v>=0?body.slice(0,v):body;
-      // the board is the cards before the first action, minus any "BB: KdKh.." holdings
-      const bc=cardsIn(pre.replace(new RegExp("\\b("+POSRE+")\\b[^,.;\\n]{0,15}?(?:shows?|has|holds?|:)\\s*(?:[2-9TJQKA][shdc][\\s,]*)+","gi"),""));
-      const need=st===1?3:1;
-      if(bomb||bc.length>=2*need){board.push(...bc.slice(0,need));board2.push(...bc.slice(need,2*need));}
-      else board.push(...bc.slice(0,need));
-      rest=v>=0?body.slice(v-Math.min(v,(pre.match(new RegExp("(\\b("+POSRE+")\\b|\\b\\d\\s*)[^,.;\\n]*$","i"))||[""])[0].length)):"";
+      const b=readBoard(st,body);
+      if(b.claim!=null){const p=potNow();
+        if(Math.abs(p-b.claim)>Math.max(2*sb,0.03*b.claim))
+          warn.push(`${STREETS[st]}: the pot is given as ${fmt(b.claim)}, the actions add up to ${fmt(p)}`);}
+      rest=body.slice(b.end);
     }
-    for(let cl of rest.split(/[,;\n]|\.(?!\d)|\bthen\b|\band\b/i)){
-      cl=cl.trim();if(!cl)continue;
+    const clauses=rest.split(/[,;\n]|\.(?!\d)|\bthen\b|\band\b/i);
+    for(let ci=0;ci<clauses.length;ci++){
+      let cl=clauses[ci].trim().replace(/^[:\-–]+\s*/,"");if(!cl)continue;
+      const later=new Set(clauses.slice(ci+1).flatMap(c=>[...c.matchAll(ACTOR)].map(m=>{
+        const q=posOf(m[1]);return q==="HERO"?heroPos:q;})).filter(Boolean));
       if(/\b(shows?|showed|mucks? (?:his|her|their)|wins?|won|collects?)\b/i.test(cl)&&!/\bfolds?\b/i.test(cl))continue;
       const ft=cl.match(new RegExp("folds?\\s+(?:around\\s+|round\\s+)?to\\s+(?:the\\s+)?("+POSRE+")","i"));
-      if(ft){let p=posOf(ft[1]);if(p==="HERO")p=heroPos;if(p)skipTo(p);continue;}
-      const vm=cl.match(VERB);if(!vm)continue;
-      let kind=verbKind(vm[1]);
-      const before=cl.slice(0,vm.index),after=cl.slice(vm.index+vm[0].length);
-      const cnt=before.match(/^\s*(\d)\s*$/);
-      const am=before.match(new RegExp("\\b("+POSRE+")\\b","i"))||
-        after.match(new RegExp("^\\s*(?:\\(|from\\s+)?\\b("+POSRE+")\\b","i"));
-      let a=null,frac=null;
-      const fm=after.match(/(\d+)\s*\/\s*(\d+)\s*(?:of\s*)?(?:the\s*)?pot|(\d+)\s*%\s*(?:of\s*)?(?:the\s*)?pot|half\s*(?:the\s*)?pot|(\bpot\b)/i);
-      if(fm){frac=fm[1]?fm[1]/fm[2]:fm[3]?fm[3]/100:/half/i.test(fm[0])?.5:1;
-        if(kind==="bet"||kind==="raise"||kind==="pot"){if(kind==="pot")kind=maxBet()>0?"raise":"bet";}
-      }else a=amt(after);
-      if(kind==="pot"&&a!=null){kind=maxBet()>0?"raise":"bet";}
-      const times=cnt?+cnt[1]:1;
-      for(let r=0;r<times;r++){
-        let p=null;
-        if(am&&!cnt){p=posOf(am[1]);
-          if(p==="HERO"){if(!heroPos){heroPos=nextActor();heroAssigned=false;
-            if(heroPos)warn.push(`hero's seat not given: read as ${heroPos} from the action order`);}
-            p=heroPos;}
-          if(p)skipTo(p);}
-        if(!p)p=nextActor();
-        if(!p){warn.push(`couldn't tell who "${cl}" was`);break;}
-        if(!live.has(p)){warn.push(`"${cl}": ${p} had already folded`);break;}
-        act(p,kind,a,frac);acted++;
+      if(ft){const p=actorOf(ft[1]);if(p)skipTo(p);continue;}
+      if(THRU.test(cl)){for(let g=0;g<order.length;g++){const q=nextActor();if(!q)break;act(q,maxBet()>(bets[q]||0)?"fold":"check");}continue;}
+      // pieces: an unnamed action before the first seat named ("X hero $150")
+      let pieces=[cl];
+      const firstA=[...cl.matchAll(ACTOR)][0];
+      if(firstA&&firstA.index>0){const pre=cl.slice(0,firstA.index);
+        if(VERB.test(pre))pieces=[pre.trim(),cl.slice(firstA.index)];}
+      for(const pc of pieces){
+        const words=pc.split(/\s+/).filter(Boolean).length;
+        const am=pc.match(ACTOR1);
+        const vm=pc.match(VERB);
+        if(!vm&&!am)continue;
+        if(!am&&words>3)continue;                  // a sentence of commentary
+        const cnt=!am&&pc.match(/^\s*(\d)\s+/);
+        let kind=vm?verbKind(vm[1]):null;
+        const after=vm?pc.slice(vm.index+vm[0].length):pc.slice(pc.search(ACTOR1)+am[0].length);
+        let a=null,frac=null,mult=false;
+        const fm=after.match(/(\d+)\s*\/\s*(\d+)\s*(?:of\s*)?(?:the\s*)?pot|(\d+)\s*%\s*(?:of\s*)?(?:the\s*)?pot|half\s*(?:the\s*)?pot|(\bpot\b)/i);
+        if(fm){frac=fm[1]?fm[1]/fm[2]:fm[3]?fm[3]/100:/half/i.test(fm[0])?.5:1;
+          if(!kind||kind==="pot")kind=maxBet()>0?"raise":"bet";}
+        else{const q=amt(after);if(q){a=q.v;mult=q.mult;}}
+        if(kind==="pot"&&a!=null)kind=maxBet()>0?"raise":"bet";
+        if(!kind){
+          if(a!=null)kind="bet";                        // "hero $150"
+          else{if(words<=2){const p=actorOf(am[1]);if(p)queue.push(p);}continue;}   // "LJ, CO, BTN call"
+        }
+        // a list of seats sharing this verb
+        for(const q of queue){skipTo(q,later);doAct(q,kind==="bet"||kind==="raise"?"call":kind,null,null,false,pc);}
+        queue=[];
+        if(am){const p=actorOf(am[1]);if(!p)continue;skipTo(p,later);doAct(p,kind,a,frac,mult,pc);}
+        else for(let r=0;r<(cnt?+cnt[1]:1);r++)if(!doAct(null,kind,a,frac,mult,pc))break;
       }
     }
   }
+  flushQueue();
   if(!acted&&!board.length)throw new Error("couldn't find any actions or board cards");
+  if(suitNote)warn.push(`board suits not given: assumed ${board.slice(0,3).every((c,i,a)=>a.findIndex(d=>d[1]===c[1])===i)?"a rainbow flop and ":""}no flush (${board.join(" ")})`);
   if(!heroPos)warn.push("no hero found");
   else if(!heroCards&&!heroRange)warn.push("hero's cards not read (write them like As Qs 8s 6h, or a PPT range like AsKsT44)");
   if(bomb&&!board2.length)warn.push("bomb pot with one board read");
-  const name=p=>p===heroPos?"HERO":p;
+  const name=p=>p===heroPos?"HERO":disp(p);
   const rangeOf=p=>p===heroPos?(heroCards?null:heroRange):(shown[p]?null:ranges[p]||null);
   const exactN=[heroCards,...Object.values(shown)].filter(Boolean).map(c=>c.length);
   const simpleN=[heroRange,...Object.values(ranges)].filter(r=>r&&!/[,%\[\]:!@]/.test(r))
     .map(r=>(r.replace(/\$[A-Za-z0-9]+/g,"").match(/[AKQJT2-9RON*]/gi)||[]).length).filter(k=>k>=4&&k<=6);
   const kwN=/\b(?:plo|pl)?\s*([56])[- ]?card|\bplo\s*([56])\b|\b(5|6)\s*-?card/i.exec(raw);
   const ncards=exactN[0]||(kwN?+(kwN[1]||kwN[2]||kwN[3]):0)||simpleN[0]||4;
-  const players=SEAT.map(p=>({name:name(p),pos:p,range:rangeOf(p),
+  const players=SEAT.map(p=>({name:name(p),pos:disp(p),range:rangeOf(p),
     cards:p===heroPos?heroCards:(shown[p]||null),
     stack:stack[p],net:null}));
-  return {hand:{stakes:bomb?`DBBP · ${fmt(ante)} ante`:`${fmt(sb)}/${fmt(bb)}`,
-    posts:bomb?[]:[[name("SB"),"SB",sb],[name("BB"),"BB",bb]],dead:0,board,board2,players,
-    events:ev.map(e=>[e[0],e[1],name(e[2]),e[3]]),pot:null,pot_first:bomb?ante*n:null,
-    winners:{},straddle:null,dbl:null,bomb,rit:null,eq:null,src_no:null,yt:null,t:0,ncards},
+  const posts=bomb?[]:[[name("SB"),"SB",sb],[name("BB"),"BB",bb],...(x3?[[name("X3"),x3lbl,x3]]:[])];
+  return {hand:{stakes:bomb?`DBBP · ${fmt(ante)} ante`:`${fmt(sb)}/${fmt(bb)}`+(x3lbl==="3B"?`/${fmt(x3)}`:""),
+    posts,dead:0,board,board2,players,
+    events:ev.map(e=>[e[0],e[1],name(e[2]),e[3]]),pot:null,pot_first:bomb?ante*nP:null,
+    winners:{},straddle:x3lbl==="ST"?x3:null,dbl:null,bomb,rit:null,eq:null,src_no:null,yt:null,t:0,ncards},
     warn,notes};
 }
 
@@ -1161,10 +1290,10 @@ River <card>[ / <card>]: <action>, ...
 # assumed: <anything you had to guess, one short line>
 
 Rules:
-- Positions, in preflop order: 6 players UTG MP CO BU SB BB; 7: UTG MP HJ CO BU SB BB; 8: UTG UTG1 MP HJ CO BU SB BB; 9: UTG UTG1 UTG2 MP HJ CO BU SB BB; 5: HJ CO BU SB BB; 4: CO BU SB BB; 3: BU SB BB. Use only these names, plus "Hero" for the hero.
+- Positions, in preflop order: 6 players UTG MP CO BU SB BB; 7: UTG MP HJ CO BU SB BB; 8: UTG UTG1 MP HJ CO BU SB BB; 9: UTG UTG1 UTG2 MP HJ CO BU SB BB; 5: HJ CO BU SB BB; 4: CO BU SB BB; 3: BU SB BB. Use only these names, plus "Hero" for the hero. A third blind (stakes like $5/$10/$20) or a straddle is its own seat after BB: call it 3B or ST, and count it in N.
 - Every action is "<POS or Hero> <fold|check|call|bet X|raise to X|bet pot|raise pot|allin>". Name the actor on EVERY action, in the order they happened, including every fold ("1 Fold" / "fold, fold" mean the next players in turn). Blinds are posted automatically: don't list them. A small blind completing is "SB call".
 - Amounts are chips; if the source gives big blinds, write them like 2bb. For a bet or raise write the street total ("raise to 30"). Calls need no amount.
-- Cards: rank then lowercase suit (As Td 8h), T for ten. In a four-colour screenshot: black or grey = spades, red = hearts, blue = diamonds, green = clubs.
+- Cards: rank then lowercase suit (As Td 8h), T for ten. If the source gives only ranks (522r), write the ranks with r for rainbow (522r) and the replayer fills in suits. In a four-colour screenshot: black or grey = spades, red = hearts, blue = diamonds, green = clubs.
 - Bomb pots have no Preflop line; put both boards on each street line separated by " / ".
 - If a player's exact cards aren't known but something is (a description, a range, partial suits), give that seat its own line in ProPokerTools / Odds Oracle syntax instead of cards, e.g. "Hero CO AsKsT44" (A and K of spades, other suits unknown), "BB range: AA$ds,KK$ds", "BU: 15%!RR". Only for what the source says; leave unknown opponents out.
 - If the source leaves something out (stacks, stakes, a suit), choose something sensible and say so in the "# assumed:" line.`;
@@ -1210,6 +1339,7 @@ function render(msg){
       "Prose, shorthand or a pasted screenshot: Claude rewrites it as shorthand (shown above so you can check it), then it loads. ":
       "Shorthand like the example. Write the actor on each action; skipped seats fold (or check when nobody has bet). "}`+
     `Unknown cards can be a PPT / Odds Oracle range on its own line ("BB range: AA$ds,KK", "Hero CO AsKsT44"): it shows on the seat and goes to the ⚖ calculator. `+
+    `Shorthand like "UTG r$75", "LJ, CO, BTN call", "x thru", "hero $150" and ranks-only boards ("522r") work; three-blind stakes ($5/$10/$20) add a 3B seat. `+
     `Amounts: a bet or raise is the street total; calls need none; "pot", "half pot", "2bb" and "allin" work. `+
     `The hand opens in ✎ Edit so you can fix anything misread. Pasted hands stay in this browser only.</div>`;
   if(msg)setMsg(msg);
