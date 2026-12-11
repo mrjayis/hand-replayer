@@ -242,6 +242,7 @@ button.on{border-color:var(--accent);color:var(--accent)}
   <span class="streets" id="streets"></span>
   <button id="back">◀ back</button>
   <button id="fwd">action ▶</button>
+  <button id="sobtn" title="equity needed to get the stack in at this step">⚖ Stack-off</button>
   <button id="sharebtn" title="a link to this hand">🔗 Share</button>
   <button id="hhbtn" title="this hand (with your edits) as a PokerStars hand history">⤓ Hand history</button>
   <button id="pastebtn" title="paste a hand history: shorthand, or prose / a screenshot for Claude to read">＋ Paste hand</button>
@@ -256,6 +257,7 @@ button.on{border-color:var(--accent);color:var(--accent)}
 <div class="editp pastep" id="pastep" hidden></div>
 <div class="editp pastep" id="hhp" hidden></div>
 <div class="editp pastep" id="sharep" hidden></div>
+<div class="editp" id="sop" hidden></div>
 <div class="hint">Tap the right / left half of the table (or ←/→) to
 step actions · ↑/↓ change hands · the framed table above is the
 screenshot — controls stay outside it. Link to this exact spot: the
@@ -983,7 +985,9 @@ fromHash();
 .pastep .pnote{color:var(--ink-3);font-size:12px;margin-top:4px}
 .pastep .pnote.bad{color:var(--red)}
 .pastep ul{margin:4px 0 0;padding-left:18px}
-#pastebtn.on,#hhbtn.on,#sharebtn.on{outline:2px solid var(--ink-3)}
+#pastebtn.on,#hhbtn.on,#sharebtn.on,#sobtn.on{outline:2px solid var(--ink-3)}
+#sop .estk input{width:70px}
+#sop label{white-space:nowrap}
 </style>
 <script>
 /* ---- paste a hand: shorthand (parsed here) or prose / a screenshot
@@ -1722,6 +1726,113 @@ panel.addEventListener("click",async ev=>{
     if(!ok)inp.select();
   }
 });
+})();
+
+// ⚖ Stack-off: the equity a player needs to put their stack in at the step
+// on screen. Pure pot arithmetic: no ranges needed for the price; whether
+// your hand HAS that equity is what the ⚖ equity calculator (ranges) answers.
+(()=>{
+const btn=document.getElementById("sobtn"),panel=document.getElementById("sop");
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const pct=x=>isFinite(x)?(Math.round(x*1000)/10).toFixed(1)+"%":"—";
+const num=v=>{const n=parseFloat(String(v).replace(/[$,\s]/g,""));return isFinite(n)?n:0;};
+let who=null,over=null; // over: hand-edited inputs for this step
+
+function spot(){
+  const st=state(H,S,I);
+  const live=H.players.filter(p=>!st.folded[p.name]);
+  const nx=S[I+1];
+  const next=nx&&nx.k==="ev"?nx.e[2]:null;
+  const heroP=H.players.find(p=>/^(HERO|JAY)$/.test(p.name));
+  if(!who||!live.some(p=>p.name===who))
+    who=next&&live.some(p=>p.name===next)?next:(heroP&&!st.folded[heroP.name]?heroP.name:live[0]&&live[0].name);
+  const biggest=Math.max(0,...H.players.map(p=>p.stack||0));
+  const behind=p=>Math.max(0,(p.stack??biggest)-(st.put[p.name]||0));
+  const me=H.players.find(p=>p.name===who);
+  return {st,live,me,
+    pot:st.pot,myBet:st.bets[who]||0,myBehind:me?behind(me):0,
+    opps:live.filter(p=>p.name!==who).map(p=>({name:p.name,bet:st.bets[p.name]||0,behind:behind(p),
+      guessed:p.stack==null}))};
+}
+
+function calc(sp,fold){
+  const {pot,myBet,myBehind,opps}=sp;
+  const myTot=myBet+myBehind,maxBet=Math.max(0,...opps.map(o=>o.bet));
+  const out=[];
+  // 1. call the price in front of you
+  const toCall=Math.max(0,maxBet-myBet);
+  if(toCall>0){
+    const c=Math.min(toCall,myBehind);
+    // a bet bigger than your stack: the excess goes back to the bettor
+    const refund=Math.max(0,maxBet-(myBet+c));
+    const fin=pot-refund+c;
+    out.push({k:"Call "+fmt(c)+(c<toCall?" (all-in)":""),need:c/fin,
+      d:`${fmt(c)} to win a ${fmt(fin)} pot`+(opps.filter(o=>o.bet>myBet).length>1?" (everyone who bet stays in)":"")});
+  }
+  // 2. all-in, called by one opponent (each live one, smallest stack first)
+  const can=opps.filter(o=>o.behind>0); // all-in players can't call more
+  can.slice().sort((a,b)=>(a.bet+a.behind)-(b.bet+b.behind)).forEach(o=>{
+    const oTot=o.bet+o.behind,eff=Math.min(myTot,oTot);
+    const risk=eff-myBet,fin=pot+risk+(eff-o.bet);
+    if(risk<=0)return;
+    const needCalled=risk/fin;
+    // with fold% f: f*pot + (1-f)*(e*fin - risk) = 0
+    const f=Math.min(.99,fold/100);
+    out.push({k:`All-in, ${esc(o.name)} calls`,need:needCalled,
+      d:`risk ${fmt(risk)} (effective ${fmt(eff)}${o.guessed?", stack guessed":""}) for a ${fmt(fin)} pot`+
+        (fold>0?` · with ${fold}% folds: need ${pct(Math.max(0,(risk*(1-f)-f*pot)/((1-f)*fin)))}`:"")+
+        ` · pure bluff works if they fold ${pct(risk/(risk+pot))}`});
+  });
+  // 3. all-in and everyone still in calls (main-pot view)
+  if(can.length>1){
+    const cap=Math.min(myTot,Math.max(...opps.map(o=>o.bet+o.behind)));
+    const risk=cap-myBet;
+    const fin=pot+risk+opps.reduce((t,o)=>t+Math.max(0,Math.min(o.bet+o.behind,cap)-o.bet),0);
+    if(risk>0)out.push({k:`All-in, all ${can.length} with chips call`,need:risk/fin,
+      d:`risk ${fmt(risk)} for a ${fmt(fin)} pot (side pots ignored)`});
+  }
+  return out;
+}
+
+function draw(){
+  if(panel.hidden)return;
+  const sp=spot();
+  if(over&&over.key===H.no+":"+I+":"+who){
+    sp.pot=over.pot;sp.myBet=over.myBet;sp.myBehind=over.myBehind;
+    sp.opps.forEach((o,i)=>{if(over.opps[i]!=null)o.behind=over.opps[i];});
+  }
+  const fold=num(panel.querySelector("#sofold")?.value||0);
+  const rows=sp.me?calc(sp,fold):[];
+  const spr=sp.opps.length?Math.min(sp.myBehind,Math.max(...sp.opps.map(o=>o.behind)))/(sp.pot||1):null;
+  panel.innerHTML=`<div class="ehead"><b>Stack-off equity</b>`+
+    `<select id="sowho">${sp.live.map(p=>`<option${p.name===who?" selected":""}>${esc(p.name)}</option>`).join("")}</select>`+
+    `<span class="pnote">at this step${sp.st.street>0?` · SPR ${spr!=null?spr.toFixed(1):"—"}`:""}</span>`+
+    `<span style="flex:1"></span><button data-do="close">done</button></div>`+
+    `<div class="estk">`+
+    `<label>pot <input id="sopot" value="${Math.round(sp.pot)}"></label>`+
+    `<label>${esc(who||"")} bet in <input id="somybet" value="${Math.round(sp.myBet)}"></label>`+
+    `<label>${esc(who||"")} behind <input id="somybh" value="${Math.round(sp.myBehind)}"></label>`+
+    sp.opps.map((o,i)=>`<label>${esc(o.name)} behind <input data-o="${i}" value="${Math.round(o.behind)}"></label>`).join("")+
+    `<label>they fold % <input id="sofold" value="${fold}" style="width:50px"></label></div>`+
+    (rows.length?`<table>${rows.map(r=>`<tr><td><b>${r.k}</b></td><td style="font-size:15px"><b>${pct(r.need)}</b></td>`+
+      `<td class="hint2" style="white-space:normal">${r.d}</td></tr>`).join("")}</table>`:
+      `<div class="pnote">Nothing left to put in here.</div>`)+
+    `<div class="pnote">The % is the share of the final pot you must win to break even on the money you add. `+
+    `It needs no ranges. Whether your hand has that much against what they hold is the ⚖ Equity calculator's job, which does need ranges.</div>`;
+}
+const _render=render;
+render=function(){_render.apply(this,arguments);try{draw();}catch(e){console.warn(e);}};
+btn.onclick=()=>{panel.hidden=!panel.hidden;btn.classList.toggle("on",!panel.hidden);over=null;draw();};
+panel.addEventListener("change",ev=>{
+  if(ev.target.id==="sowho"){who=ev.target.value;over=null;draw();return;}
+  const g=id=>num(panel.querySelector(id).value);
+  const sp=spot();
+  over={key:H.no+":"+I+":"+who,pot:g("#sopot"),myBet:g("#somybet"),myBehind:g("#somybh"),
+    opps:sp.opps.map((o,i)=>num(panel.querySelector(`[data-o="${i}"]`).value))};
+  draw();
+});
+panel.addEventListener("click",ev=>{const b=ev.target.closest("button");
+  if(b&&b.dataset.do==="close"){panel.hidden=true;btn.classList.remove("on");}});
 })();
 
 </script>
